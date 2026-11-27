@@ -3,6 +3,7 @@ import type { MediaSegment } from "@/api/types";
 import { autoSkipNow, skipLabel } from "./playerLogic";
 import {
   chapterSegments,
+  chapterSpans,
   cleanSkipName,
   continueJump,
   editedRange,
@@ -10,8 +11,11 @@ import {
   parseSkipTime,
   correctedRange,
   isIntroJump,
+  findChapter,
   JUMP_WINDOW_MS,
+  jumpedChapter,
   learnedSegment,
+  matchedChapter,
   matchedRange,
   recordJump,
   savedSkips,
@@ -207,6 +211,75 @@ describe("learning a season's intro", () => {
     let entry = recordJump(undefined, jump("e0", 40, 130));
     for (let i = 1; i < 10; i++) entry = recordJump(entry, jump(`e${i}`, 40, 130));
     expect(entry.jumps.map((j) => j.ep)).toEqual(["e4", "e5", "e6", "e7", "e8", "e9"]);
+  });
+});
+
+describe("learning a chapter to skip", () => {
+  // The cold open runs a different length in each episode, so the opening moves.
+  const ep1 = chapterSpans([ch(0, "Cold open"), ch(62, "Intro"), ch(152, "Part A"), ch(800, "Part B")], 1420);
+  const ep2 = chapterSpans([ch(0, "Cold open"), ch(181, "Intro"), ch(271, "Part A"), ch(800, "Part B")], 1420);
+  const jump = (ep: string, from: number, to: number, chapter?: string): Jump => ({ ep, from, to, at: 0, ch: chapter });
+
+  it("reads named chapters, each to the next", () => {
+    expect(ep1.map((c) => [c.name, c.start, c.end])).toEqual([
+      ["Cold open", 0, 62],
+      ["Intro", 62, 152],
+      ["Part A", 152, 800],
+      ["Part B", 800, 1420],
+    ]);
+    expect(chapterSpans([ch(0), ch(90, "Part A")], 1420).map((c) => c.name)).toEqual(["Part A"]);
+  });
+
+  it("finds the chapter a jump passed over, a little short or long of it", () => {
+    expect(jumpedChapter(ep1, 60, 150)?.name).toBe("Intro");
+    expect(jumpedChapter(ep1, 66, 160)?.name).toBe("Intro");
+    expect(jumpedChapter(ep2, 180, 275)?.name).toBe("Intro");
+  });
+
+  it("doesn't take a jump over part of a chapter, or past it, for the chapter", () => {
+    expect(jumpedChapter(ep1, 62, 100)).toBeUndefined();
+    expect(jumpedChapter(ep1, 62, 260)).toBeUndefined();
+    expect(jumpedChapter(ep1, 300, 400)).toBeUndefined();
+  });
+
+  it("leaves out a chapter whose name isn't its own, or that's too long to be skipped", () => {
+    const twice = chapterSpans([ch(0, "Chapter"), ch(60, "Chapter"), ch(150, "Part A")], 1420);
+    expect(jumpedChapter(twice, 60, 150)).toBeUndefined();
+    expect(findChapter(twice, "chapter")).toBeUndefined();
+    expect(jumpedChapter(ep1, 800, 1420)).toBeUndefined();
+  });
+
+  it("offers the chapter once two episodes skipped one of that name, wherever it was", () => {
+    const one = recordJump(undefined, jump("e1", 60, 150, "Intro"));
+    expect(matchedChapter(one, jump("e1", 60, 150, "Intro"))).toBeUndefined();
+    const two = recordJump(one, jump("e2", 180, 275, "intro"));
+    expect(matchedChapter(two, jump("e2", 180, 275, "intro"))).toBe("intro");
+    // Too far apart for the same times.
+    expect(matchedRange(two, jump("e2", 180, 275))).toBeUndefined();
+  });
+
+  it("doesn't offer a chapter for jumps over different ones, or once a season has a skip", () => {
+    const two = recordJump(recordJump(undefined, jump("e1", 60, 150, "Intro")), jump("e2", 0, 62, "Cold open"));
+    expect(matchedChapter(two, jump("e2", 0, 62, "Cold open"))).toBeUndefined();
+    const saved = { ...recordJump(recordJump(undefined, jump("e1", 60, 150, "Intro")), jump("e2", 180, 275, "Intro")), range: { start: 62, end: 152 } };
+    expect(matchedChapter(saved, jump("e2", 180, 275, "Intro"))).toBeUndefined();
+  });
+
+  it("skips the chapter where it is in each episode", () => {
+    const entry = { jumps: [], range: { start: 62, end: 152 }, chapter: "Intro", ref: 1420 };
+    const chapters = [ch(0, "Cold open"), ch(181, "INTRO"), ch(271, "Part A")];
+    const s = learnedSegment(entry, "e3", 1420, chapters)!;
+    expect(span(s)).toEqual(["Intro", 181, 271]);
+    expect(s.Source).toBe("learned");
+    // Even in a special of another length.
+    expect(span(learnedSegment(entry, "e3", 2840, chapters)!)).toEqual(["Intro", 181, 271]);
+  });
+
+  it("falls back to the saved times in an episode without the chapter", () => {
+    const entry = { jumps: [], range: { start: 62, end: 152 }, chapter: "Intro", ref: 1420 };
+    expect(span(learnedSegment(entry, "e3", 1420, [ch(0, "Part A")])!)).toEqual(["Intro", 62, 152]);
+    expect(span(learnedSegment(entry, "e3", 1420)!)).toEqual(["Intro", 62, 152]);
+    expect(learnedSegment(entry, "e3", 2840)).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 // Skips Argent works out for itself when the server has none (Settings → Skipping → Learn
-// skips): chapters named like an opening, ending, recap or preview, and the stretch you
-// keep jumping over near the start of a season's episodes. Pure rules, covered by
+// skips): chapters named like an opening, ending, recap or preview, the chapter you keep
+// jumping over in a season's episodes, and the stretch you keep jumping over near their start. Pure rules, covered by
 // skipLearning.test.ts; learnedSkips.ts keeps what's learned and wires it to the player.
 
 import type { BaseItem, MediaSegment } from "@/api/types";
@@ -118,6 +118,8 @@ export interface Jump {
   to: number;
   /** When (ms since epoch). */
   at: number;
+  /** The name of the chapter it passed over, when it lined up with one. */
+  ch?: string;
 }
 
 export interface Range {
@@ -128,8 +130,10 @@ export interface Range {
 /** What one season has taught Argent, kept in the viewer's account. */
 export interface SeasonSkips {
   jumps: Jump[];
-  /** Confirmed: offered as an intro in every episode. */
+  /** Confirmed: offered as an intro in every episode. With a chapter, its times in the episode it was saved in. */
   range?: Range;
+  /** Skip the chapter of this name in each episode, wherever it falls; the range is for episodes without it. */
+  chapter?: string;
   /** What the viewer called it ("Opening"); "Intro" when unnamed. */
   name?: string;
   /** Skip it without asking. */
@@ -212,8 +216,66 @@ export function matchedRange(entry: SeasonSkips, jump: Jump): Range | undefined 
   return end - start >= MIN_SKIP ? { start: round(start), end: round(end) } : undefined;
 }
 
+// ---- skipping a chapter ------------------------------------------------------------------
+
+/** A named chapter of an episode: from its start to the next one's (the last to the end). */
+export interface ChapterSpan extends Range {
+  name: string;
+}
+
+/** The longest chapter (seconds) taken for one the viewer skips. */
+export const MAX_CHAPTER_SKIP = 600;
+/** The shortest. */
+const MIN_CHAPTER_SKIP = 10;
+/** How much of the chapter a jump must pass over, and how much of the jump must be the chapter. */
+const CHAPTER_COVER = 0.75;
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** An episode's named chapters, in order. */
+export function chapterSpans(chapters: BaseItem["Chapters"], durationSeconds: number): ChapterSpan[] {
+  const list = (chapters ?? []).map((c) => ({ start: c.StartPositionTicks / TICKS, name: c.Name?.trim() ?? "" })).sort((a, b) => a.start - b.start);
+  return list
+    .map((c, i) => ({ name: c.name, start: round(c.start), end: round(list[i + 1]?.start ?? durationSeconds) }))
+    .filter((c) => c.name && c.end > c.start);
+}
+
+/** The one chapter of this name in an episode; nothing when it has none, or two. */
+export function findChapter(spans: readonly ChapterSpan[], name: string): ChapterSpan | undefined {
+  const found = spans.filter((c) => sameName(c.name, name));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/**
+ * The chapter a jump (or a skip's times) passed over: nearly all of it, and nearly nothing
+ * else, so a jump a little short or long of it still counts. Only a chapter whose name is
+ * its own in the episode, so the name finds it again in the others.
+ */
+export function jumpedChapter(spans: readonly ChapterSpan[], from: number, to: number): ChapterSpan | undefined {
+  if (to <= from) return undefined;
+  return spans.find((c) => {
+    const length = c.end - c.start;
+    if (length < MIN_CHAPTER_SKIP || length > MAX_CHAPTER_SKIP) return false;
+    const overlap = Math.min(to, c.end) - Math.max(from, c.start);
+    return overlap >= length * CHAPTER_COVER && overlap >= (to - from) * CHAPTER_COVER && findChapter(spans, c.name) === c;
+  });
+}
+
+/**
+ * The chapter to offer once the viewer has jumped over a chapter of the same name in two
+ * different episodes, wherever it falls in each: more exact than the times they jumped.
+ * Nothing for a season that already has a skip.
+ */
+export function matchedChapter(entry: SeasonSkips, jump: Jump): string | undefined {
+  if (entry.range || !jump.ch) return undefined;
+  return entry.jumps.some((j) => j.ep !== jump.ep && j.ch && sameName(j.ch, jump.ch!)) ? jump.ch : undefined;
+}
+
 /** A season's confirmed skip as an intro in one of its episodes, with its name and whether it asks first (see autoSkipNow). */
-export function learnedSegment(entry: SeasonSkips | undefined, itemId: string, durationSeconds: number): MediaSegment | undefined {
+export function learnedSegment(entry: SeasonSkips | undefined, itemId: string, durationSeconds: number, chapters?: BaseItem["Chapters"]): MediaSegment | undefined {
+  // A chapter skip takes the chapter wherever it is in this episode, whatever its length.
+  const chapter = entry?.range && entry.chapter ? findChapter(chapterSpans(chapters, durationSeconds), entry.chapter) : undefined;
+  if (chapter) return segment(entry!, itemId, chapter, `learned-chapter-${chapter.start}-${chapter.end}`);
   const r = entry?.range;
   // Learned skips are at least MIN_SKIP long; one set by hand can be shorter.
   if (!r || r.end - r.start < MIN_EDITED) return undefined;
@@ -222,8 +284,12 @@ export function learnedSegment(entry: SeasonSkips | undefined, itemId: string, d
     // A special or double episode isn't laid out like the rest of the season.
     if (entry!.ref ? Math.abs(durationSeconds - entry!.ref) > entry!.ref * SAME_LENGTH : r.end >= durationSeconds / 2) return undefined;
   }
+  return segment(entry!, itemId, r, `learned-${r.start}-${r.end}`);
+}
+
+function segment(entry: SeasonSkips, itemId: string, r: Range, id: string): MediaSegment {
   return {
-    Id: `learned-${r.start}-${r.end}`,
+    Id: id,
     ItemId: itemId,
     Type: "Intro",
     StartTicks: Math.round(r.start * TICKS),

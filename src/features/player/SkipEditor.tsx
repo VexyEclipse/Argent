@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/components/Icon";
 import { deleteSkip, skipPlace, updateSkip, useSavedSkips, type SkipEdit, type SkipEditorState } from "./learnedSkips";
-import { cleanSkipName, editedRange, formatSkipTime, MAX_NAME_LENGTH, NUDGE, parseSkipTime, type SavedSkip } from "./skipLearning";
+import { cleanSkipName, editedRange, formatSkipTime, jumpedChapter, MAX_NAME_LENGTH, NUDGE, parseSkipTime, type ChapterSpan, type SavedSkip } from "./skipLearning";
 import "./skipEditor.css";
 
 /** An offer nobody touches goes away after this long; one being edited stays. */
@@ -18,8 +18,9 @@ interface FormVideo {
 /**
  * The skip editor in the player, with two tabs. This season: its skip offered, adjusted or
  * set by hand, with its start and end to the tenth of a second (nudge, type a time, or play
- * or scrub to the moment and press Now; each change shows that frame), what its Skip card
- * calls it, and whether it asks first or skips on its own. All skips: every season's skip,
+ * or scrub to the moment and press Now; each change shows that frame) or, when they line up
+ * with a chapter, that chapter in every episode; what its Skip card calls it, and whether it
+ * asks first or skips on its own. All skips: every season's skip,
  * to edit or delete. In a film there's only the list.
  */
 export function SkipEditor({
@@ -54,9 +55,10 @@ export function SkipEditor({
   const exists = saved.some((s) => s.key === state.key);
   const mode = state.mode === "edit" && !exists ? "create" : state.mode;
   const offer = mode === "offer";
+  const offerTitle = state.chapter ? `Always skip the chapter "${state.chapter}" in ${state.season}?` : `Skip this in every episode of ${state.season}?`;
 
   return (
-    <div className="skipedit skipedit--card fade-in" role="dialog" aria-label={offer ? "Skip this in every episode?" : "Skips"} onPointerDown={touch} onFocus={touch}>
+    <div className="skipedit skipedit--card fade-in" role="dialog" aria-label={offer ? offerTitle : "Skips"} onPointerDown={touch} onFocus={touch}>
       {mode !== "list" && (
         <div className="skipedit__tabs" role="tablist">
           <button className={`skipedit__tab ${tab === "season" ? "is-on" : ""}`} role="tab" aria-selected={tab === "season"} onClick={() => setTab("season")}>
@@ -72,9 +74,10 @@ export function SkipEditor({
       {mode !== "list" && (
         <div className="skipedit__pane" role="tabpanel" hidden={tab !== "season"}>
           <span className="eyebrow">{offer ? "Learned from your skips" : mode === "create" ? `New skip · ${state.season}` : `Skip · ${state.season}`}</span>
-          <span className="skipedit__title">{offer ? `Skip this in every episode of ${state.season}?` : mode === "create" ? "Skip a part of every episode" : "Adjust it for every episode"}</span>
+          <span className="skipedit__title">{offer ? offerTitle : mode === "create" ? "Skip a part of every episode" : "Adjust it for every episode"}</span>
           <SkipForm
             initial={state}
+            chapters={state.chapters}
             duration={duration}
             video={{ currentTime, seek: onSeek }}
             onTouch={touch}
@@ -150,7 +153,7 @@ function SkipRow({ skip, current, editing, onEdit, onDone, linkShow }: { skip: S
           </span>
           <span className="skiplist__place">{linkShow && entry.seriesId ? <Link to={`/details/${entry.seriesId}`}>{place}</Link> : place}</span>
           <span className="skiplist__meta">
-            {formatSkipTime(entry.range.start)}–{formatSkipTime(entry.range.end)} · {entry.auto ? "Skips automatically" : "Asks first"}
+            {entry.chapter ? `Chapter "${entry.chapter}"` : `${formatSkipTime(entry.range.start)}–${formatSkipTime(entry.range.end)}`} · {entry.auto ? "Skips automatically" : "Asks first"}
           </span>
         </div>
         {!editing && user && (
@@ -166,7 +169,7 @@ function SkipRow({ skip, current, editing, onEdit, onDone, linkShow }: { skip: S
       </div>
       {editing && user && (
         <SkipForm
-          initial={{ range: entry.range, name: entry.name, auto: Boolean(entry.auto) }}
+          initial={{ range: entry.range, name: entry.name, auto: Boolean(entry.auto), chapter: entry.chapter }}
           duration={entry.ref ?? 0}
           onSave={(edit) => {
             updateSkip(user.Id, key, edit);
@@ -188,10 +191,12 @@ function SkipRow({ skip, current, editing, onEdit, onDone, linkShow }: { skip: S
 /**
  * A skip's start and end (to the tenth of a second), its name and whether it asks first.
  * Against a video, each change shows that frame and Now takes the video's time; without one
- * (the list), times are typed or nudged.
+ * (the list), times are typed or nudged. When the times line up with a chapter, it can follow
+ * that chapter instead, wherever it falls in each episode; moving an edge sets times again.
  */
 function SkipForm({
   initial,
+  chapters,
   duration,
   video,
   onTouch,
@@ -201,6 +206,8 @@ function SkipForm({
   actions,
 }: {
   initial: SkipEdit;
+  /** The episode's named chapters (in the player). */
+  chapters?: ChapterSpan[];
   /** For keeping the edges inside the episode; 0 when unknown. */
   duration: number;
   video?: FormVideo;
@@ -214,20 +221,60 @@ function SkipForm({
   const [draft, setDraft] = useState(initial.range);
   const [name, setName] = useState(initial.name ?? "");
   const [auto, setAuto] = useState(initial.auto);
+  const [chapter, setChapter] = useState(initial.chapter);
+  // The chapter these times line up with, or the one the skip already follows (the list has no chapters to look in).
+  const candidate = (chapters && jumpedChapter(chapters, draft.start, draft.end)) ?? (initial.chapter ? { name: initial.chapter, ...initial.range } : undefined);
 
   const change = (edge: "start" | "end", value: number, show = true) => {
     onTouch?.();
     const next = editedRange(draft, edge, value, duration);
     setDraft(next);
+    setChapter(undefined);
     if (show) video?.seek(next[edge]);
+  };
+  const follow = (on: boolean) => {
+    onTouch?.();
+    if (!on || !candidate) return setChapter(undefined);
+    setChapter(candidate.name);
+    setDraft({ start: candidate.start, end: candidate.end });
   };
   const now = video ? (edge: "start" | "end") => change(edge, video.currentTime(), false) : undefined;
 
   return (
     <div className="skipedit__form">
+      {candidate && (
+        <div className="skipedit__row" role="radiogroup" aria-label="What to skip">
+          <span className="skipedit__label">Skip by</span>
+          <div className="skipedit__choice">
+            {(
+              [
+                [true, "Chapter"],
+                [false, "Set times"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={String(value)}
+                className={`skipedit__option ${Boolean(chapter) === value ? "is-on" : ""}`}
+                role="radio"
+                aria-checked={Boolean(chapter) === value}
+                title={value ? `The chapter "${candidate.name}" in each episode` : "The same times in each episode"}
+                onClick={() => follow(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <EdgeRow label="Starts" value={draft.start} onChange={(v) => change("start", v)} now={now && (() => now("start"))} />
       <EdgeRow label="Ends" value={draft.end} onChange={(v) => change("end", v)} now={now && (() => now("end"))} />
-      <span className="skipedit__hint">{video ? "Play or scrub to the moment and press Now, or type a time." : "Type a time, or move it half a second with the arrows."}</span>
+      <span className="skipedit__hint">
+        {chapter
+          ? `Follows the chapter "${chapter}" in every episode, wherever it falls. Moving a time sets times instead.`
+          : video
+            ? "Play or scrub to the moment and press Now, or type a time."
+            : "Type a time, or move it half a second with the arrows."}
+      </span>
       <div className="skipedit__row">
         <label className="skipedit__label" htmlFor={nameId}>
           Name
@@ -271,7 +318,7 @@ function SkipForm({
         </div>
       </div>
       <div className="skipedit__actions">
-        <button className="btn btn--primary btn--sm" onClick={() => onSave({ range: draft, name: cleanSkipName(name), auto })} autoFocus={autoFocusSave}>
+        <button className="btn btn--primary btn--sm" onClick={() => onSave({ range: draft, name: cleanSkipName(name), auto, chapter })} autoFocus={autoFocusSave}>
           <Icon name="check" size={14} /> {saveLabel}
         </button>
         {actions}
