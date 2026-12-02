@@ -1,0 +1,10 @@
+# The image is built from the source alone; nothing built or private on this machine goes in.
+*
+!package.json
+!package-lock.json
+!index.html
+!tsconfig.json
+!vite.config.ts
+!public/
+!src/
+!docker/

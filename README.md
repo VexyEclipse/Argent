@@ -111,7 +111,7 @@ Argent checks for new versions itself and offers to install them.
 
 ### Linux
 
-There's no Linux app yet. Instead, you run Argent's web version on the PC and open it in a browser. This also suits a Linux box that is both your Jellyfin server and your player, connected to a TV.
+There's no Linux app yet. Instead, you run Argent's web version on the PC and open it in a browser. If you use Docker, the [Docker command](#with-docker) does the same job as steps 1 to 4 below. This also suits a Linux box that is both your Jellyfin server and your player, connected to a TV.
 
 1. Install [Node.js](https://nodejs.org) 20.19 or newer. Check with `node --version`; the version in your distribution's package manager may be older.
 2. Download **Source code (tar.gz)** from the Releases page and extract it, or run:
@@ -221,6 +221,51 @@ This is the short list. [docs/FEATURES.md](docs/FEATURES.md) explains each one i
 
 This section is for people who run a Jellyfin server and want others to open Argent in a browser. The web version is a folder of static files. It needs no database, and it runs alongside Jellyfin's own web app without changing it.
 
+There are two ways to do it: with Docker, which is one command, or by building it yourself.
+
+### With Docker
+
+You need [Docker](https://docs.docker.com/engine/install/). Run:
+
+```bash
+docker run -d --name argent --restart unless-stopped -p 8090:8080 ghcr.io/vexyeclipse/argent:latest
+```
+
+Then open `http://<server-ip>:8090` in a browser. That's the address to give your users.
+
+Two optional settings fill things in for your users. Add them to the command before the image name:
+
+| Setting                                    | What it does                                       |
+| ------------------------------------------ | -------------------------------------------------- |
+| `-e JELLYFIN_URL=http://192.168.1.20:8096` | Fills in the server address on the sign-in page    |
+| `-e TMDB_API_KEY=<key>`                    | Gives everyone trending films and series in Top 10 |
+
+The TMDB key is sent to every browser that opens Argent, so only use a key you're happy to share.
+
+With Docker Compose, the same thing is:
+
+```yaml
+services:
+  argent:
+    image: ghcr.io/vexyeclipse/argent:latest
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    environment:
+      JELLYFIN_URL: http://192.168.1.20:8096
+```
+
+To update, pull the new image and start it again:
+
+```bash
+docker pull ghcr.io/vexyeclipse/argent:latest
+docker rm -f argent
+```
+
+Then repeat the `docker run` command. The image runs on 64-bit Intel/AMD and ARM machines, including a Raspberry Pi 4 or 5 with a 64-bit system.
+
+### Without Docker
+
 You need [Node.js](https://nodejs.org) 20.19 or newer. The current LTS release is fine.
 
 1. Download the source: **Source code (zip)** on the Releases page, or `git clone`.
@@ -247,7 +292,7 @@ You need [Node.js](https://nodejs.org) 20.19 or newer. The current LTS release i
 
 `tmdbApiKey` gives everyone trending films and series in Top 10. It's sent to every browser that opens Argent, so only use a key you're happy to share.
 
-Things to know:
+### Things to know
 
 - **Your own web server.** Copy `dist/` to it and send unknown paths to `index.html`. With nginx that's `try_files $uri /index.html;`, and with Caddy it's `try_files {path} /index.html`.
 - **HTTPS.** If Argent is served over `https://`, the Jellyfin address must be `https://` too. Browsers block plain-http requests from secure pages.
