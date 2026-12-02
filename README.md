@@ -45,13 +45,14 @@ You need two things:
 
 Pick your device. Downloads are on the [Releases page](https://github.com/VexyEclipse/Argent/releases/latest).
 
-| Device                                   | What to use                  | Needs                        |
-| ---------------------------------------- | ---------------------------- | ---------------------------- |
-| Windows PC                               | `Argent-Setup-<version>.exe` | Windows 10 or 11, 64-bit     |
-| Android TV, Google TV, Fire TV           | `Argent-<version>.apk`       | Android 7.0 or newer         |
-| Android phone or tablet                  | `Argent-<version>.apk`       | Android 7.0 or newer         |
-| iPhone, iPad, Mac, Linux                 | A web browser                | A hosted web version (below) |
-| Samsung (Tizen) and LG (webOS) smart TVs | The TV's web browser         | A hosted web version (below) |
+| Device                                   | What to use                            | Needs                                        |
+| ---------------------------------------- | -------------------------------------- | -------------------------------------------- |
+| Windows PC                               | `Argent-Setup-<version>.exe`           | Windows 10 or 11, 64-bit                     |
+| Android TV, Google TV, Fire TV           | `Argent-<version>.apk`                 | Android 7.0 or newer                         |
+| Android phone or tablet                  | `Argent-<version>.apk`                 | Android 7.0 or newer                         |
+| Linux PC                                 | A web browser, hosted on the PC itself | [Node.js](https://nodejs.org) 20.19 or newer |
+| iPhone, iPad, Mac                        | A web browser                          | A hosted web version (below)                 |
+| Samsung (Tizen) and LG (webOS) smart TVs | The TV's web browser                   | A hosted web version (below)                 |
 
 ### Windows
 
@@ -108,7 +109,43 @@ Argent needs an up-to-date **Android System WebView**. Google TV and Android TV 
 
 Argent checks for new versions itself and offers to install them.
 
-### In a browser (iPhone, iPad, Mac, Linux, smart TVs)
+### Linux
+
+There's no Linux app yet. Instead, you run Argent's web version on the PC and open it in a browser. This also suits a Linux box that is both your Jellyfin server and your player, connected to a TV.
+
+1. Install [Node.js](https://nodejs.org) 20.19 or newer. Check with `node --version`; the version in your distribution's package manager may be older.
+2. Download **Source code (tar.gz)** from the Releases page and extract it, or run:
+
+   ```bash
+   git clone https://github.com/VexyEclipse/Argent.git
+   ```
+
+3. Open a terminal in the Argent folder and build it:
+
+   ```bash
+   npm install
+   npm run build
+   ```
+
+4. Start it:
+
+   ```bash
+   npx serve -s dist -l 8090
+   ```
+
+5. Open `http://localhost:8090` in Chrome or Firefox.
+
+Argent runs for as long as that terminal stays open. To start it again later, repeat step 4.
+
+**On a TV.** Open `http://localhost:8090/?platform=tv` once, and press **F11** for full screen. Argent remembers the TV layout, which works with the arrow keys, Enter and Escape, so a keyboard or a remote that sends those keys can drive it. To go back, open `http://localhost:8090/?platform=auto`.
+
+Things to know:
+
+- **Playback goes through the browser.** There's no HDR or surround passthrough, and the server converts anything the browser can't play, which on Linux often includes HEVC video.
+- **Updating.** Argent doesn't update itself here. Download the new source and repeat steps 3 and 4.
+- **Other devices.** Phones and computers on your network can open `http://<this-pc's-ip>:8090` too.
+
+### In a browser (iPhone, iPad, Mac, smart TVs)
 
 There's no app to install on these devices. Instead, someone hosts Argent's web version, usually whoever runs the Jellyfin server: see [Hosting the web version](#hosting-the-web-version).
 
