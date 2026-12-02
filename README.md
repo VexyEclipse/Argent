@@ -4,8 +4,27 @@ Argent is an app for watching your [Jellyfin](https://jellyfin.org) library. It 
 
 Jellyfin still does the work behind the scenes: it stores your films and shows, your accounts and your watch history. Argent only replaces the screens you browse and watch on, so you can use it alongside any other Jellyfin app.
 
+## Preview
+
+**Home.** A featured header, then Continue Watching and Next Up.
+
+![Argent's home screen: a featured show with artwork, above a Continue Watching row](docs/screenshots/home.webp)
+
+**Details.** A show's page with its seasons, episodes and your score.
+
+![A series details page with the season tabs and episode list](docs/screenshots/details.webp)
+
+**Top 10 and Coming Up.** This week's trending titles, and new episodes and seasons of the shows you follow.
+
+![The Top 10 row with large rank numbers, above the Coming Up row](docs/screenshots/top10-coming-up.webp)
+
+**Ratings and profile.** Your highest-rated titles, the genres and people you score best, and where you disagree with everyone else.
+
+![The profile page: a top 10 of rated titles, taste breakdown and the list of ratings](docs/screenshots/profile-ratings.webp)
+
 ## Contents
 
+- [Preview](#preview)
 - [Before you start](#before-you-start)
 - [Install](#install)
 - [Sign in](#sign-in)
