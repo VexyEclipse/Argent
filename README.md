@@ -52,7 +52,14 @@ Argent isn't in the Play Store, so you install it with the free **Downloader** a
    - **Google TV:** Settings → Apps → Security & restrictions → Unknown sources → Downloader.
    - **Older Android TV:** Settings → Device Preferences → Security & restrictions → Unknown sources → Downloader.
    - **Fire TV:** Settings → My Fire TV → Developer options → Install unknown apps → Downloader. If Developer options is hidden, open Settings → My Fire TV → About and press OK on the device name seven times.
-3. Open Downloader and enter the link to `Argent-<version>.apk` from the Releases page.
+3. Open Downloader and type the APK's link into the address box, then choose **Go**. The link has this form, with the version number of the newest release in both places:
+
+   ```
+   https://github.com/VexyEclipse/Argent/releases/download/v0.8.38/Argent-0.8.38.apk
+   ```
+
+   The [Releases page](https://github.com/VexyEclipse/Argent/releases/latest) shows the newest version number. For version 0.9.0, for example, you would replace both `0.8.38` with `0.9.0`.
+
 4. When the download finishes, choose **Install**.
 5. Open Argent from the home screen. On Google TV it's under **Apps**, or **Your apps → See all**.
 
@@ -222,6 +229,5 @@ More documentation:
 ## Credits and licences
 
 - Jellyfin logo: © Jellyfin contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), from [jellyfin-ux](https://github.com/jellyfin/jellyfin-ux). Argent's silver version (`public/jellyfin-silver.svg`, `src/components/JellyfinLogo.tsx`) is an adaptation under the same licence.
-- The featured header's behaviour is modelled on the [Jellyfin Media Bar](https://github.com/MakD/Jellyfin-Media-Bar) by **MakD** (with IAmParadox27 & M0RPH3US), which builds on work by BobHasNoSoul, SethBacon and TedHinklater. Argent contains none of the plugin's code.
 - Fonts: Inter and Inter Tight (SIL OFL), loaded from Google Fonts.
 - Subtitle rendering: [JASSUB](https://github.com/ThaUnknown/jassub) and libass (LGPL-2.1+ and others; see the package's licence), used unmodified as a separate, dynamically loaded module.
