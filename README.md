@@ -224,7 +224,6 @@ More documentation:
 - [docs/FEATURES.md](docs/FEATURES.md): every feature in detail, and playback notes.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design decisions.
 - [docs/RECOMMENDATIONS.md](docs/RECOMMENDATIONS.md): how recommendations are scored.
-- [docs/MEDIABAR.md](docs/MEDIABAR.md): how the featured header compares with the Jellyfin Media Bar plugin.
 
 ## Credits and licences
 
