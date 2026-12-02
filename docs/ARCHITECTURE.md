@@ -40,7 +40,7 @@ The Argent repository was empty, so there was no existing frontend code to prese
 - `trailers.ts`: local and YouTube players behind one interface.
 - `MediaBar.tsx` and `Slide.tsx`: the stage, timer and input handling.
 
-The README has the parity table.
+[MEDIABAR.md](MEDIABAR.md) has the parity table.
 
 ## Recommendations
 
@@ -48,5 +48,5 @@ See [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
 
 ## Where to extend
 
-- **More platforms.** The TV shell runs in Tizen and webOS browsers as-is, and `android/` packages it for Android TV, Google TV and Fire TV (see the README). A packaged Tizen or webOS app would be the same kind of wrapper around the built `dist/`, with the remote's Back key already handled.
+- **More platforms.** The TV shell runs in Tizen and webOS browsers as-is, and `android/` packages it for Android TV, Google TV and Fire TV (see [BUILDING.md](BUILDING.md)). A packaged Tizen or webOS app would be the same kind of wrapper around the built `dist/`, with the remote's Back key already handled.
 - **Tuning recommendations.** Change `DEFAULT_WEIGHTS` in `features/recommendations/engine/score.ts`. The engine has no UI dependencies, and `engine.test.ts` covers the intended behaviours.
