@@ -568,8 +568,10 @@
     linear-gradient(0deg, var(--bg-0) 0%, rgb(9 9 10 / 0.85) 28%, rgb(9 9 10 / 0.2) 60%, transparent 75%),
     linear-gradient(180deg, rgb(9 9 10 / 0.6) 0%, transparent 22%);
 }
+/* The dots and the two small buttons share the strip under Play and Details: the content
+   stops above it, so neither touches the other. */
 .mediabar--touch .mb-content {
-  inset: auto var(--gutter) 44px;
+  inset: auto var(--gutter) 56px;
   justify-content: center;
 }
 .mediabar--touch .mb-content__main {
@@ -611,13 +613,17 @@
 .mediabar--touch .mb-controls {
   left: 0;
   right: 0;
-  bottom: 14px;
+  bottom: 8px;
   justify-content: center;
+}
+.mediabar--touch .mb-dots {
+  height: 28px;
+  padding: 0 12px;
 }
 .mediabar--touch .mb-buttons {
   position: absolute;
   right: var(--gutter);
-  bottom: -2px;
+  bottom: -1px;
 }
 .mediabar--touch .mb-buttons .mb-ctrl {
   width: 30px;
