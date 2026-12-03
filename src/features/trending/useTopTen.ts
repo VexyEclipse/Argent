@@ -1,10 +1,29 @@
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems } from "@/api/jellyfin";
-import { useLibraryIndex } from "@/api/libraryIndex";
+import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
 import type { BaseItem } from "@/api/types";
-import { buildLookup, findOwned, rankList, type Ranked, type TrendKind } from "./logic";
+import { buildLookup, findOwned, rankList, type IndexLookup, type Ranked, type TrendEntry, type TrendKind } from "./logic";
 import { getTrending, keyPrint, TmdbKeyError, useTmdbKey, useTrendingPrefs } from "./store";
+
+// Telling which trending titles are yours goes through the whole library, name by name, and
+// Home asks every time it opens. Both halves are worked out once for each index and each
+// list, not once for each visit.
+const lookups = new WeakMap<IndexEntry[], IndexLookup>();
+function lookupFor(index: IndexEntry[]) {
+  let lookup = lookups.get(index);
+  if (!lookup) lookups.set(index, (lookup = buildLookup(index)));
+  return lookup;
+}
+
+const ownedLists = new WeakMap<TrendEntry[], WeakMap<IndexLookup, Map<string, string | undefined>>>();
+function ownedIn(entries: TrendEntry[], lookup: IndexLookup) {
+  let byLookup = ownedLists.get(entries);
+  if (!byLookup) ownedLists.set(entries, (byLookup = new WeakMap()));
+  let owned = byLookup.get(lookup);
+  if (!owned) byLookup.set(lookup, (owned = new Map(entries.map((e) => [e.key, findOwned(e, lookup)]))));
+  return owned;
+}
 
 export interface TopRow extends Ranked {
   /** The library item to show, for a title you have. */
@@ -27,13 +46,13 @@ export function useTopTen(kind: TrendKind | undefined, limit = 10) {
     retry: (count, e) => !(e instanceof TmdbKeyError) && count < 1,
   });
   const index = useLibraryIndex(enabled);
-  const lookup = useMemo(() => (index.data ? buildLookup(index.data) : null), [index.data]);
+  const lookup = index.data ? lookupFor(index.data) : null;
   // Without the index (it failed), nothing counts as yours rather than nothing showing.
   const indexDone = Boolean(lookup) || index.isError;
 
   const ranked = useMemo(() => {
     if (!entries.data || !indexDone) return null;
-    const owned = new Map(entries.data.map((e) => [e.key, lookup ? findOwned(e, lookup) : undefined]));
+    const owned = lookup ? ownedIn(entries.data, lookup) : new Map<string, undefined>();
     return rankList(entries.data, owned, { includeNotOwned: prefs.notOwned, limit });
   }, [entries.data, indexDone, lookup, prefs.notOwned, limit]);
 

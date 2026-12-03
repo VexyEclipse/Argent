@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { episodeKey } from "@/api/duplicates";
@@ -118,6 +118,45 @@ function useImpressions(picks: UiPick[] | undefined) {
   }, [picks, user]);
 }
 
+/** The rows built along with the page: more than can show under the hero on any screen. */
+const FIRST_ROWS = 2;
+/** How long the next row waits for a frame before going ahead without one (nothing is drawn while the app is hidden). */
+const FRAME_LIMIT_MS = 250;
+
+/** Runs `fn` once the next frame has been drawn. Returns a way to call it off. */
+function afterNextFrame(fn: () => void) {
+  let timer = 0;
+  const frame = requestAnimationFrame(() => {
+    window.clearTimeout(limit);
+    timer = window.setTimeout(fn);
+  });
+  const limit = window.setTimeout(() => {
+    cancelAnimationFrame(frame);
+    fn();
+  }, FRAME_LIMIT_MS);
+  return () => {
+    cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+    window.clearTimeout(limit);
+  };
+}
+
+/**
+ * Home's rows. The page arrives with its first screen, and the rest are built straight
+ * after, one between each frame: a dozen rows nobody can see yet would otherwise hold up
+ * getting here. Each waits for a frame, so the first never runs ahead of the page being
+ * shown, and none of them stalls what's moving on screen.
+ */
+function Rows({ children }: { children: ReactNode[] }) {
+  const [built, setBuilt] = useState(FIRST_ROWS);
+  const total = children.length;
+  useEffect(() => {
+    if (built >= total) return;
+    return afterNextFrame(() => setBuilt((n) => n + 1));
+  }, [built, total]);
+  return children.slice(0, built);
+}
+
 export function HomePage() {
   const { user } = useAuth();
   const [ambient, setAmbient] = useState<string | null>(null);
@@ -221,6 +260,128 @@ export function HomePage() {
   ambientRef.current = setAmbient;
   const onBackdropChange = useCallback((url: string | null) => ambientRef.current(url), []);
 
+  // Every row, in order. The ones with nothing to show drop out.
+  const rows = [
+    (resume.isPending || (resume.data?.length ?? 0) > 0) && (
+      <Row key="resume" title="Continue Watching" variant="landscape" loading={resume.isPending}>
+        {resume.data?.map((item) => (
+          <MediaCard
+            key={item.Id}
+            item={item}
+            variant="landscape"
+            playOnClick
+            noPreview
+            onDismiss={removeFromResume}
+            dismissLabel="Remove from Continue Watching"
+          />
+        ))}
+      </Row>
+    ),
+
+    (nextUp.isPending || nextUpItems.length > 0) && (
+      <Row key="next-up" title="Next Up" variant="landscape" loading={nextUp.isPending}>
+        {nextUpItems.map((item) => (
+          <MediaCard key={item.Id} item={item} variant="landscape" playOnClick noPreview onDismiss={removeFromNextUp} dismissLabel="Remove from Next Up" />
+        ))}
+      </Row>
+    ),
+
+    watchlistToWatch.length > 0 && (
+      <Row key="watchlist" title="Your Watchlist" seeAllTo="/watchlist">
+        {watchlistToWatch.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    (recs.isLoading || (recs.data?.recommended.length ?? 0) > 0) && (
+      <Row
+        key="recommended"
+        title="Recommended For You"
+        eyebrow={recs.data && !recs.data.personalised ? "Start watching to personalise" : "For " + (user?.Name ?? "you")}
+        loading={recs.isLoading}
+        className="row--feature"
+        actions={
+          (recs.data?.recommended.length ?? 0) > 0 && (
+            <button className="chip" onClick={playSomething} title="Start a title picked for you">
+              <Icon name="shuffle" size={16} /> Play something
+            </button>
+          )
+        }
+      >
+        {recs.data?.recommended.map((p) => (
+          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} onDismiss={(i) => recs.dismiss(i.Id)} showReason />
+        ))}
+      </Row>
+    ),
+
+    (recent.isPending || (recent.data?.length ?? 0) > 0) && (
+      <Row key="recent" title="Recently Added" loading={recent.isPending}>
+        {recent.data?.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    <TopTenRow key="top-ten" />,
+
+    comingUp.cards.length > 0 && (
+      <Row key="coming-up" title="Coming Up" eyebrow="New episodes and seasons">
+        {comingUp.cards.map((c) => (
+          <MediaCard key={c.key} item={c.item} subtitle={c.subtitle} noPlay={c.external} remind />
+        ))}
+      </Row>
+    ),
+
+    renderPersonal(0),
+
+    hasAnime && (anime.isPending || (anime.data?.length ?? 0) > 0) && (
+      <Row key="anime" title="Your Anime" seeAllTo="/anime" loading={anime.isPending}>
+        {anime.data?.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    (series.isPending || (series.data?.length ?? 0) > 0) && (
+      <Row key="series" title="Your Series" seeAllTo="/series" loading={series.isPending}>
+        {series.data?.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    (movies.isPending || (movies.data?.length ?? 0) > 0) && (
+      <Row key="movies" title="Your Movies" seeAllTo="/movies" loading={movies.isPending}>
+        {movies.data?.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    renderPersonal(1),
+
+    (collections.data?.length ?? 0) > 0 && (
+      <Row key="collections" title="Collections" seeAllTo="/collections">
+        {collections.data?.map((item) => (
+          <MediaCard key={item.Id} item={item} />
+        ))}
+      </Row>
+    ),
+
+    (recs.data?.discover.length ?? 0) > 0 && (
+      <Row key="discover" title="Discover" eyebrow="From your library">
+        {recs.data?.discover.map((p) => (
+          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} />
+        ))}
+      </Row>
+    ),
+
+    renderPersonal(2),
+
+    <GenreRow key="genres" preferred={recs.data?.topGenres ?? []} counts={recs.data?.genreCounts} />,
+  ].filter(Boolean);
+
   return (
     <div className="home">
       {ambient && <div className="home__ambient" style={{ backgroundImage: `url("${ambient}")` }} aria-hidden="true" />}
@@ -228,115 +389,7 @@ export function HomePage() {
       <TvSpotlight />
 
       <div className="home__rows">
-        {(resume.isPending || (resume.data?.length ?? 0) > 0) && (
-          <Row title="Continue Watching" variant="landscape" loading={resume.isPending}>
-            {resume.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} variant="landscape" playOnClick noPreview onDismiss={removeFromResume} dismissLabel="Remove from Continue Watching" />
-            ))}
-          </Row>
-        )}
-
-        {(nextUp.isPending || nextUpItems.length > 0) && (
-          <Row title="Next Up" variant="landscape" loading={nextUp.isPending}>
-            {nextUpItems.map((item) => (
-              <MediaCard key={item.Id} item={item} variant="landscape" playOnClick noPreview onDismiss={removeFromNextUp} dismissLabel="Remove from Next Up" />
-            ))}
-          </Row>
-        )}
-
-        {watchlistToWatch.length > 0 && (
-          <Row title="Your Watchlist" seeAllTo="/watchlist">
-            {watchlistToWatch.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        {(recs.isLoading || (recs.data?.recommended.length ?? 0) > 0) && (
-          <Row
-            title="Recommended For You"
-            eyebrow={recs.data && !recs.data.personalised ? "Start watching to personalise" : "For " + (user?.Name ?? "you")}
-            loading={recs.isLoading}
-            className="row--feature"
-            actions={
-              (recs.data?.recommended.length ?? 0) > 0 && (
-                <button className="chip" onClick={playSomething} title="Start a title picked for you">
-                  <Icon name="shuffle" size={16} /> Play something
-                </button>
-              )
-            }
-          >
-            {recs.data?.recommended.map((p) => (
-              <PickCard key={p.item.Id} pick={p} onOpen={onOpen} onDismiss={(i) => recs.dismiss(i.Id)} showReason />
-            ))}
-          </Row>
-        )}
-
-        {(recent.isPending || (recent.data?.length ?? 0) > 0) && (
-          <Row title="Recently Added" loading={recent.isPending}>
-            {recent.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        <TopTenRow />
-
-        {comingUp.cards.length > 0 && (
-          <Row title="Coming Up" eyebrow="New episodes and seasons">
-            {comingUp.cards.map((c) => (
-              <MediaCard key={c.key} item={c.item} subtitle={c.subtitle} noPlay={c.external} remind />
-            ))}
-          </Row>
-        )}
-
-        {renderPersonal(0)}
-
-        {hasAnime && (anime.isPending || (anime.data?.length ?? 0) > 0) && (
-          <Row title="Your Anime" seeAllTo="/anime" loading={anime.isPending}>
-            {anime.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        {(series.isPending || (series.data?.length ?? 0) > 0) && (
-          <Row title="Your Series" seeAllTo="/series" loading={series.isPending}>
-            {series.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        {(movies.isPending || (movies.data?.length ?? 0) > 0) && (
-          <Row title="Your Movies" seeAllTo="/movies" loading={movies.isPending}>
-            {movies.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        {renderPersonal(1)}
-
-        {(collections.data?.length ?? 0) > 0 && (
-          <Row title="Collections" seeAllTo="/collections">
-            {collections.data?.map((item) => (
-              <MediaCard key={item.Id} item={item} />
-            ))}
-          </Row>
-        )}
-
-        {(recs.data?.discover.length ?? 0) > 0 && (
-          <Row title="Discover" eyebrow="From your library">
-            {recs.data?.discover.map((p) => (
-              <PickCard key={p.item.Id} pick={p} onOpen={onOpen} />
-            ))}
-          </Row>
-        )}
-
-        {renderPersonal(2)}
-
-        <GenreRow preferred={recs.data?.topGenres ?? []} counts={recs.data?.genreCounts} />
+        <Rows>{rows}</Rows>
       </div>
     </div>
   );
