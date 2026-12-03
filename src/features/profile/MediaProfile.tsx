@@ -22,6 +22,7 @@ import { tasteInsights, type TasteInsights } from "./insights";
 import { computeWatchStats, fetchAnimeIds, fetchWatchData, ratingBacklog, reviewYears, type WatchStats } from "./watchStats";
 import { YearInReview } from "./YearInReview";
 import { TopOrderDialog } from "./TopOrderDialog";
+import { Lingers } from "@/components/Lingers";
 import "./media-profile.css";
 
 type Filter = "all" | "movies" | "series" | "anime" | "seasons";
@@ -138,7 +139,7 @@ function WatchStatsPanel({
       </div>
       <div className="mp-panel__split">
         <div>
-          <h3 className="mp-subtitle">Top genres</h3>
+          <h2 className="mp-subtitle">Top genres</h2>
           {stats.topGenres.length ? (
             <ul className="mp-bars">
               {stats.topGenres.map((g) => (
@@ -156,7 +157,7 @@ function WatchStatsPanel({
           )}
         </div>
         <div>
-          <h3 className="mp-subtitle">Your scores</h3>
+          <h2 className="mp-subtitle">Your scores</h2>
           <div className="mp-dist" aria-label="How often you give each score">
             {rated.distribution.map((n, i) => (
               <div key={i} className="mp-dist__col" title={`${n} × ${i + 1}/10`}>
@@ -301,7 +302,7 @@ function BackupPanel({ userId, entries, items }: { userId: string; entries: [str
   return (
     <section className="panel mp-panel mp-backup" aria-label="Backup and import">
       <div>
-        <h3 className="mp-subtitle">Backup &amp; import</h3>
+        <h2 className="mp-subtitle">Backup &amp; import</h2>
         <p className="mp-muted">
           A JSON backup keeps everything. The CSV works with Letterboxd's importer (films only there). Import either one, or a Letterboxd export (ratings.csv,
           reviews.csv or diary.csv).
@@ -666,8 +667,10 @@ export function MediaProfile() {
       <BackupPanel userId={userId} entries={all} items={byId} />
 
       {rateDialog.dialog}
-      {ordering && <TopOrderDialog userId={userId} ranked={top} items={byId} onClose={() => setOrdering(false)} />}
-      {exporting && items.data && <ExportDialog entries={top} items={items.data} userName={user?.Name ?? "My"} onClose={() => setExporting(false)} />}
+      <Lingers when={ordering}>{() => <TopOrderDialog userId={userId} ranked={top} items={byId} onClose={() => setOrdering(false)} />}</Lingers>
+      <Lingers when={exporting && items.data}>
+        {(data) => <ExportDialog entries={top} items={data} userName={user?.Name ?? "My"} onClose={() => setExporting(false)} />}
+      </Lingers>
       {reviewing && watch.data && years.length > 0 && (
         <YearInReview data={watch.data} ratings={state} items={byId} years={years} userName={user?.Name ?? "Your"} onClose={() => setReviewing(false)} />
       )}

@@ -639,7 +639,7 @@ html[data-platform="tv"] .pmenu {
   padding: 0 clamp(24px, 7vw, 120px);
   background: linear-gradient(90deg, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.62) 45%, rgb(0 0 0 / 0.3) 100%);
   pointer-events: none;
-  animation-duration: 600ms;
+  animation-duration: var(--dur-slow);
 }
 .pause-info__body {
   display: flex;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
+import { plainText } from "@/api/format";
 import { logoImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -10,9 +11,11 @@ import { detailsPath } from "@/components/MediaCard";
 import { openMenu } from "@/features/manage/store";
 import { useReminder } from "@/features/upcoming/reminders";
 import { canWatchlist, useWatchlistToggle } from "@/features/watchlist/store";
+import { prefersReducedMotion } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
 import { hasPreviewTrailer, PreviewMedia, PreviewMeta, usePreviewDetails } from "./PreviewMedia";
 import { closeHover, closeSheet, hoverHold, hoverLeave, setSpotlight, usePreviewPrefs, usePreviewState, useSpotlightFocus, type HoverTarget } from "./store";
+import { Lingers } from "@/components/Lingers";
 import "./previews.css";
 
 const playable = (item: BaseItem) => item.Type !== "Person" && item.Type !== "Genre" && item.LocationType !== "Virtual";
@@ -80,7 +83,7 @@ function bezier([x1, y1, x2, y2]: Curve): (x: number) => number {
 const easeOpen = bezier(OPEN_CURVE);
 const easeClose = bezier(CLOSE_CURVE);
 
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const reducedMotion = prefersReducedMotion;
 const mediaOf = (anchor: HTMLElement) => anchor.querySelector<HTMLElement>(".card__media") ?? anchor;
 
 /** Whether a point is over an element's rectangle (as drawn, mid-animation included). */
@@ -131,6 +134,12 @@ function releaseSnap(track: HTMLElement | null, moving: HTMLElement[]) {
 }
 
 function slide(el: HTMLElement, shift: number, opening: boolean) {
+  // Less motion: the cards are simply where they need to be.
+  if (reducedMotion()) {
+    el.style.transition = "";
+    el.style.transform = shift ? `translateX(${shift}px)` : "";
+    return;
+  }
   el.style.transition = `transform ${opening ? OPEN_MS : CLOSE_MS}ms ${css(opening ? OPEN_CURVE : CLOSE_CURVE)}`;
   el.style.transform = shift ? `translateX(${shift}px)` : "";
   if (!shift) {
@@ -487,7 +496,7 @@ function HoverCard({ target, leaving, onGone }: { target: HoverTarget; leaving: 
           {item.Type === "Episode" && <p className="hpreview__episode">{item.Name}</p>}
           <PreviewMeta item={item} />
           {genres.length > 0 && <p className="hpreview__genres">{genres.join(" · ")}</p>}
-          {item.Overview && <p className="hpreview__overview">{item.Overview}</p>}
+          {item.Overview && <p className="hpreview__overview">{plainText(item.Overview)}</p>}
         </div>
         {/* The card's own picture, which comes back as the preview shrinks into the card. */}
         <div ref={ghost} className="hpreview__ghost" style={{ width: cardSize.width, height: cardSize.height }} aria-hidden="true">
@@ -576,7 +585,7 @@ function PreviewSheet({ item: base }: { item: BaseItem }) {
           <h2 className="psheet__title">{headline(item)}</h2>
           {item.Type === "Episode" && <p className="psheet__episode">{item.Name}</p>}
           <PreviewMeta item={item} />
-          {item.Overview && <p className="psheet__overview">{item.Overview}</p>}
+          {item.Overview && <p className="psheet__overview">{plainText(item.Overview)}</p>}
           <div className="psheet__actions">
             {playable(item) && (
               <Button variant="primary" icon="play" onClick={() => go(`/play/${item.Id}`)}>
@@ -621,7 +630,7 @@ export function PreviewHost() {
 
   if (!prefs.enabled) return null;
   if (platform === "desktop") return <HoverLayer hover={hover} />;
-  if (platform === "mobile" && sheet) return <PreviewSheet key={sheet.Id} item={sheet} />;
+  if (platform === "mobile") return <Lingers when={sheet}>{(sheet) => <PreviewSheet key={sheet.Id} item={sheet} />}</Lingers>;
   return null;
 }
 
@@ -687,7 +696,7 @@ export function TvSpotlight() {
             {item.Type === "Episode" && <p className="spotlight__episode">{item.Name}</p>}
             <PreviewMeta item={item} />
             {genres.length > 0 && <p className="spotlight__genres">{genres.join(" · ")}</p>}
-            {item.Overview && <p className="spotlight__overview">{item.Overview}</p>}
+            {item.Overview && <p className="spotlight__overview">{plainText(item.Overview)}</p>}
           </div>
         </>
       )}

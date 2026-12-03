@@ -1,6 +1,7 @@
 // Top 10 rules: reading AniList's and TMDB's trending lists, and telling which of their
 // titles are already in your library. No DOM, no network.
 
+import { plainText } from "@/api/format";
 import type { IndexEntry } from "@/api/libraryIndex";
 import { baseTitle, normaliseTitle, titleWords } from "@/api/titles";
 
@@ -41,22 +42,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
-/** AniList descriptions carry a little HTML (<br>, <i>) and entities. */
-export function plainText(html: string | undefined): string | undefined {
-  if (!html) return undefined;
-  const text = html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&apos;|&rsquo;/g, "'")
-    .replace(/&mdash;/g, "—")
-    .replace(/&ndash;/g, "–")
-    .replace(/&hellip;/g, "…")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return text || undefined;
-}
+export { plainText };
 
 // ---- AniList ------------------------------------------------------------------------------
 

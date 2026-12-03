@@ -10,16 +10,24 @@ body {
   background: var(--bg-0);
   color: var(--text-1);
   font-family: var(--font-body);
-  font-size: var(--fs-body);
   line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
+/* The body size goes on body alone. On html too, it would shrink the rem itself, and
+   every size written in rem with it (the type tokens would all render smaller than they say). */
 body {
+  font-size: var(--fs-body);
   min-height: 100dvh;
   overflow-x: hidden;
+}
+
+/* Every text field's hint, in the same readable grey (the browser's own is too dim here). */
+::placeholder {
+  color: var(--text-3);
+  opacity: 1;
 }
 
 img {
@@ -142,18 +150,29 @@ p {
   font-weight: 600;
 }
 
+/* Something arriving: quick, because most of what uses it is a panel you asked for. The
+   few slow entrances (the sign-in panel, a details backdrop) set their own duration. */
 .fade-in {
-  animation: fade-in var(--dur-slow) var(--ease-out) both;
+  animation: fade-in var(--dur) var(--ease-out) both;
 }
 
+/* `translate`, not `transform`: it adds to a transform the element already has, so a
+   toast centred with one stays centred while it rises. */
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    translate: 0 6px;
   }
+}
+/* The same without the rise: a full-screen scrim, a spinner. */
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
   to {
-    opacity: 1;
-    transform: none;
+    opacity: 0;
   }
 }
 
@@ -171,4 +190,19 @@ p {
   background-size: 200% 100%;
   animation: shimmer 1.6s linear infinite;
   border-radius: var(--radius);
+}
+
+/* ---------- Less motion ---------- */
+/* The duration tokens are zeroed in tokens.css, which covers everything timed with one.
+   This is the rest: placeholders and marks that move in a loop. They hold still; spinners
+   keep turning, being the only sign that something is still working. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .fullscreen-loader svg,
+  .vault__pulse {
+    animation: none;
+  }
+}
+html[data-motion="reduce"] :is(.skeleton, .fullscreen-loader svg, .vault__pulse) {
+  animation: none;
 }

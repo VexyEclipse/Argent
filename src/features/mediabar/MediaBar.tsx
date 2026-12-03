@@ -7,6 +7,7 @@ import { backdropImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/components/Icon";
+import { prefersReducedMotion } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
 import { Countdown } from "./Countdown";
 import { loadMediaBar, persistIndex } from "./data";
@@ -15,6 +16,7 @@ import { Slide } from "./Slide";
 import { SettingsPanel } from "./SettingsPanel";
 import { createLocalPlayer, createYouTubePlayer, localTrailerUrl, sponsorBlockStart, type TrailerPlayer } from "./trailers";
 import { useMediaBarConfig } from "./useMediaBarConfig";
+import { Lingers } from "@/components/Lingers";
 import "./mediabar.css";
 
 interface Props {
@@ -67,7 +69,9 @@ export function MediaBar({ onBackdropChange }: Props) {
   const total = items.length;
   const [index, setIndex] = useState(0);
   const [previous, setPrevious] = useState<number | null>(null);
-  const [paused, setPaused] = useState(false);
+  // Less motion asked for: the bar waits on its first title (no rotation, no trailer) until
+  // its play button is pressed.
+  const [paused, setPaused] = useState(prefersReducedMotion);
   const [hoverHeld, setHoverHeld] = useState(false);
   const [inView, setInView] = useState(true);
   const [docVisible, setDocVisible] = useState(!document.hidden);
@@ -357,6 +361,9 @@ export function MediaBar({ onBackdropChange }: Props) {
       }
       case "ArrowLeft": {
         const sibling = focusedButton?.previousElementSibling as HTMLElement | null;
+        // On a TV, Left from the first button is the way to the navigation rail (the
+        // remote's own handler takes it from here); Right still goes through the slides.
+        if (!sibling && focusedButton && platform === "tv") return;
         if (sibling) sibling.focus();
         else prev();
         e.preventDefault();
@@ -497,7 +504,7 @@ export function MediaBar({ onBackdropChange }: Props) {
         </div>
       </div>
 
-      {settingsOpen && <SettingsPanel mb={mb} onClose={() => setSettingsOpen(false)} />}
+      <Lingers when={settingsOpen}>{() => <SettingsPanel mb={mb} onClose={() => setSettingsOpen(false)} />}</Lingers>
     </section>
   );
 }

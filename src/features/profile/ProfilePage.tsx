@@ -12,6 +12,7 @@ import { JellyfinMark } from "@/components/JellyfinLogo";
 import { clearDismissed, readFeedback, subscribeFeedback } from "@/features/recommendations/feedback";
 import { announcesFollowed, refreshUpcoming, setUpcomingPref, useUpcomingEntries, useUpcomingPrefs } from "@/features/upcoming/store";
 import { desktop, useDesktopInfo, type DesktopInfo, type UpdateStatus } from "@/platform/desktop";
+import { readReduceMotion, saveReduceMotion, systemReducesMotion } from "@/platform/motion";
 import { getPlatformOverride, setPlatformOverride, usePlatform, type Platform } from "@/platform/platform";
 import { setRatingPref, useRatingPrefs } from "@/features/ratings/prefs";
 import { androidApp } from "@/platform/android";
@@ -345,6 +346,9 @@ export default function ProfilePage() {
   const [saved, setSaved] = useState(false);
   const [platform, setPlatform] = useState<Platform | "auto">(getPlatformOverride);
   const [pauseInfo, setPauseInfo] = useState(readPauseInfo);
+  const [reduceMotion, setReduceMotion] = useState(readReduceMotion);
+  // The device's own setting wins: the switch shows it on, and can't turn it off.
+  const deviceReducesMotion = systemReducesMotion();
   const [askStillWatching, setAskStillWatching] = useState(readAskStillWatching);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "settings" ? "settings" : "media";
@@ -590,6 +594,20 @@ export default function ProfilePage() {
                   onChange={(v) => setPreviewPref("makeRoom", v)}
                 />
               )}
+              <Toggle
+                label="Reduce animations"
+                hint={
+                  deviceReducesMotion
+                    ? "On, because this device is set to reduce motion"
+                    : "Pages, rows and menus appear at once, and the home slideshow waits until you start it"
+                }
+                checked={reduceMotion || deviceReducesMotion}
+                disabled={deviceReducesMotion}
+                onChange={(v) => {
+                  setReduceMotion(v);
+                  saveReduceMotion(v);
+                }}
+              />
               <Toggle
                 label="Show details when paused"
                 hint="After a few seconds paused, the picture dims and shows what's playing, the story and the cast"

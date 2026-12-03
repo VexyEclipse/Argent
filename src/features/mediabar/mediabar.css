@@ -4,6 +4,12 @@
 .mediabar {
   /* Space between the featured content and the first home row beneath it. */
   --mb-bottom: clamp(112px, 17vh, 190px);
+  /* The text column: how wide its running text is, and how far in it starts (the poster
+     beside it on wide screens). The shade stays dark as far as the column's right edge,
+     so the plot never runs out over bright artwork. */
+  --mb-measure: 30rem;
+  --mb-lead: 0px;
+  --mb-read: calc(var(--gutter) + var(--mb-lead) + var(--mb-measure));
   position: relative;
   height: var(--hero-h);
   min-height: 460px;
@@ -48,7 +54,7 @@
   background-size: cover;
   background-position: center 22%;
   transform-origin: 70% 40%;
-  transition: opacity 900ms var(--ease-in-out);
+  transition: opacity var(--dur-hero) var(--ease-in-out);
 }
 .mb-backdrop__img.with-video {
   opacity: 0;
@@ -71,7 +77,7 @@
   inset: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity 900ms var(--ease-in-out);
+  transition: opacity var(--dur-hero) var(--ease-in-out);
   pointer-events: none;
 }
 .mb-trailer.is-visible {
@@ -94,7 +100,14 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgb(9 9 10 / 0.92) 0%, rgb(9 9 10 / 0.7) 28%, rgb(9 9 10 / 0.12) 62%, transparent 80%),
+    linear-gradient(
+      90deg,
+      rgb(9 9 10 / 0.92) 0,
+      rgb(9 9 10 / 0.8) calc(var(--mb-read) * 0.55),
+      rgb(9 9 10 / 0.72) var(--mb-read),
+      rgb(9 9 10 / 0.3) calc(var(--mb-read) + 12%),
+      transparent calc(var(--mb-read) + 32%)
+    ),
     linear-gradient(0deg, var(--bg-0) 0%, rgb(9 9 10 / 0.72) 14%, transparent 42%), linear-gradient(180deg, rgb(9 9 10 / 0.55) 0%, transparent 18%);
   pointer-events: none;
 }
@@ -157,7 +170,7 @@
   font-size: 1.05rem;
   font-style: italic;
   color: var(--silver-200);
-  max-width: 52ch;
+  max-width: var(--mb-measure);
 }
 .mb-eyebrow {
   color: var(--silver-300);
@@ -170,10 +183,13 @@
   background: var(--line-2);
   overflow: hidden;
 }
+/* Grows by scale, not width: it runs for as long as a slide shows, and a width would be
+   laid out again on every frame of that. */
 .mb-rail__progress {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: left;
   background: var(--silver-100);
   animation-name: mb-progress;
   animation-timing-function: linear;
@@ -184,7 +200,7 @@
 }
 @keyframes mb-progress {
   to {
-    width: 100%;
+    transform: scaleX(1);
   }
 }
 
@@ -239,21 +255,21 @@
 }
 .mb-genres {
   font-size: var(--fs-small);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .mb-plot {
   font-size: 1rem;
   line-height: 1.6;
-  color: var(--text-2);
-  max-width: 60ch;
+  color: var(--silver-200);
+  max-width: var(--mb-measure);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   transition:
-    opacity 600ms var(--ease-in-out),
-    max-height 600ms var(--ease-in-out);
+    opacity var(--dur-slow) var(--ease-in-out),
+    max-height var(--dur-slow) var(--ease-in-out);
   max-height: 5em;
 }
 .mb-plot.with-video {
@@ -286,6 +302,10 @@
   .mediabar--marquee .mb-poster {
     display: block;
   }
+  /* The poster's width and the gap after it. */
+  .mediabar--marquee {
+    --mb-lead: calc(172px + var(--sp-8));
+  }
 }
 
 /* ---- plate layout ---- */
@@ -297,7 +317,7 @@
   inset: 0 auto 0 0;
   width: min(46%, 720px);
   background: linear-gradient(90deg, var(--plate) 0%, var(--plate) 70%, transparent 100%);
-  transition: background 900ms var(--ease-in-out);
+  transition: background var(--dur-hero) var(--ease-in-out);
 }
 .mediabar--plate .mb-shade {
   background: linear-gradient(0deg, var(--bg-0) 0%, transparent 30%), linear-gradient(180deg, rgb(9 9 10 / 0.5) 0%, transparent 18%);
@@ -370,16 +390,23 @@
   align-items: center;
   gap: var(--sp-5);
 }
+/* The dots and buttons sit over the artwork itself, so each carries its own dark glass. */
 .mb-dots {
   display: flex;
   gap: 8px;
   align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: rgb(10 10 11 / 0.6);
+  border: 1px solid var(--line-2);
+  backdrop-filter: blur(10px);
 }
 .mb-dot {
   width: 6px;
   height: 6px;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.3);
+  background: rgb(255 255 255 / 0.42);
   transition:
     width var(--dur) var(--ease-out),
     background-color var(--dur) var(--ease-out);
@@ -398,8 +425,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--text-2);
-  background: rgb(10 10 11 / 0.45);
+  color: var(--text-1);
+  background: rgb(10 10 11 / 0.6);
   border: 1px solid var(--line-2);
   backdrop-filter: blur(10px);
   transition:
@@ -621,4 +648,23 @@ html[data-platform="tv"] .mb-arrow {
 }
 html[data-platform="tv"] .mb-actions .btn:focus-visible {
   transform: scale(1.06);
+}
+
+/* ---- less motion ---- */
+/* Slides change at once, the backdrop holds still and the logo is simply there. The bar
+   also starts paused (MediaBar.tsx), so nothing rotates or plays until asked to. */
+@media (prefers-reduced-motion: reduce) {
+  .mb-slide {
+    transition-duration: 0ms;
+  }
+  .mb-slide.is-animated.is-active .mb-backdrop__img,
+  .mb-slide.is-animated.is-active .mb-logo {
+    animation: none;
+  }
+}
+html[data-motion="reduce"] .mb-slide {
+  transition-duration: 0ms;
+}
+html[data-motion="reduce"] .mb-slide.is-animated.is-active :is(.mb-backdrop__img, .mb-logo) {
+  animation: none;
 }

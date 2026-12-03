@@ -26,8 +26,12 @@ const FILE_TYPES = new Set(["Movie", "Episode", "Video", "MusicVideo", "Trailer"
 const PLAYLIST_TYPES = new Set(["Movie", "Episode", "Series", "Season", "Video", "MusicVideo", "BoxSet"]);
 const TYPE_LABEL: Record<string, string> = { Movie: "movie", Episode: "episode", Series: "series", Season: "season", BoxSet: "collection", Video: "video" };
 
-/** Everything an administrator can do with one title, grouped as the menu shows it. */
-function useActions(item: BaseItem, extras: MenuExtra[] = []): Action[][] {
+/**
+ * Everything an administrator can do with one title, grouped as the menu shows it. On the
+ * title's own page (`ownPage`) the watch group is left out: those are the buttons beside
+ * the menu, and the menu is for what the page doesn't already offer.
+ */
+function useActions(item: BaseItem, extras: MenuExtra[] = [], ownPage = false): Action[][] {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -125,31 +129,33 @@ function useActions(item: BaseItem, extras: MenuExtra[] = []): Action[][] {
     });
   }
 
-  const manage: Action[] = [
-    { id: "metadata", label: "Edit metadata", icon: "pencil", run: () => openDialog("metadata", [item]) },
-  ];
+  // What the title says about itself: its details, its match, its pictures.
+  const describe: Action[] = [{ id: "metadata", label: "Edit metadata", icon: "pencil", run: () => openDialog("metadata", [item]) }];
   // Fix a wrong match (e.g. it picked up another show's metadata).
-  if (canIdentify(item)) manage.push({ id: "identify", label: "Identify", icon: "search", run: () => openDialog("identify", [item]) });
-  manage.push({ id: "images", label: "Edit images", icon: "image", run: () => openDialog("images", [item]) });
+  if (canIdentify(item)) describe.push({ id: "identify", label: "Identify", icon: "search", run: () => openDialog("identify", [item]) });
+  describe.push({ id: "images", label: "Edit images", icon: "image", run: () => openDialog("images", [item]) });
+  describe.push({ id: "refresh", label: "Refresh metadata", icon: "refresh", run: () => openDialog("refresh", [item]) });
+
+  // What it's made of, and who it's for.
+  const manage: Action[] = [];
   // Name a show's editions, or set right which folders are editions.
   if (item.Type === "Series") manage.push({ id: "editions", label: "Editions", icon: "layers", run: () => openDialog("editions", [item]) });
   if (isFile) {
     manage.push({ id: "subtitles", label: "Edit subtitles", icon: "subtitles", run: () => openDialog("subtitles", [item]) });
     manage.push({ id: "info", label: "Media info", icon: "info", run: () => openDialog("info", [item]) });
   }
-  manage.push({ id: "refresh", label: "Refresh metadata", icon: "refresh", run: () => openDialog("refresh", [item]) });
   if (canRestrict(item)) manage.push({ id: "visibility", label: "Who can see this", icon: "lock", run: () => openDialog("visibility", [item]) });
 
   const danger: Action[] = [{ id: "delete", label: `Delete ${noun}`, icon: "trash", danger: true, run: () => openDialog("delete", [item]) }];
 
-  return [watch, organise, files, manage, danger].filter((g) => g.length);
+  return [ownPage ? [] : watch, organise, files, describe, manage, danger].filter((g) => g.length);
 }
 
 const MARGIN = 8;
 
 export function ContextMenu({ menu }: { menu: MenuState }) {
   const { item } = menu;
-  const groups = useActions(item, menu.extras);
+  const groups = useActions(item, menu.extras, menu.ownPage);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const thumb = item.Type === "Episode" ? landscapeImage(item, 160) : posterImage(item, 96);
@@ -177,6 +183,16 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
     if (menu.fromButton) ref.current?.querySelector<HTMLButtonElement>(".cmenu__item")?.focus({ preventScroll: true });
     else ref.current?.focus({ preventScroll: true });
   }, [pos, menu.fromButton]);
+
+  // Closed without going anywhere (Escape, a click outside): focus returns to where it was,
+  // instead of being dropped at the top of the page.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      const now = document.activeElement;
+      if (before?.isConnected && before !== document.body && (!now || now === document.body)) before.focus({ preventScroll: true });
+    };
+  }, []);
 
   useEffect(() => {
     const outside = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && closeMenu();

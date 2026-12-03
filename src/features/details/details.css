@@ -6,6 +6,10 @@
   align-items: flex-end;
   isolation: isolate;
 }
+/* No backdrop to show: the title sits under the top bar, not below a screen of black. */
+.hero--bare {
+  min-height: 0;
+}
 .hero__backdrop {
   position: absolute;
   inset: 0;
@@ -65,7 +69,7 @@
   align-items: flex-start;
   gap: var(--sp-3);
   max-width: 760px;
-  animation: fade-in var(--dur-slow) var(--ease-out) 120ms both;
+  animation: fade-in var(--dur) var(--ease-out) both;
 }
 .hero__eyebrow {
   color: var(--silver-300);
@@ -160,17 +164,61 @@
   color: var(--text-2);
   font-size: 1rem;
   line-height: 1.65;
-  max-width: 68ch;
+  /* About 72 characters a line: a ch is the width of a 0, wider than the average letter. */
+  max-width: 54ch;
   display: -webkit-box;
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.hero__overview.is-expanded {
+  -webkit-line-clamp: unset;
+}
+/* Shown only when the overview is cut short. Pulled up to sit with the text it opens. */
+.hero__more {
+  margin: calc(var(--sp-2) * -1) 0 0 -10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.hero__more:hover {
+  background: rgb(255 255 255 / 0.08);
 }
 .hero__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-3);
   margin-top: var(--sp-3);
+}
+/* Two groups: ways to watch it, then what you can mark it as. A wider gap sets them apart
+   (not on a phone, where they sit on separate lines already). */
+html:not([data-platform="mobile"]) .hero__actions > .btn:not(.btn--icon) + .btn--icon {
+  margin-left: var(--sp-3);
+}
+/* A remote has no hover to bring up a tooltip, so an icon-only button names itself while
+   it has focus. */
+html[data-platform="tv"] .hero__actions .btn--icon {
+  position: relative;
+}
+html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 2;
+  padding: 4px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-3);
+  border: 1px solid var(--line-2);
+  color: var(--text-1);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .hero__version {
   display: flex;
@@ -309,6 +357,11 @@
   display: flex;
   flex-direction: column;
 }
+/* The season before, while the one just picked loads. */
+.episodes.is-stale {
+  opacity: 0.55;
+  transition: opacity var(--dur) var(--ease-out);
+}
 .episode {
   display: grid;
   grid-template-columns: clamp(240px, 26vw, 380px) 1fr;
@@ -395,7 +448,10 @@
   place-items: center;
   border: 1px solid var(--line-2);
   color: var(--text-3);
-  transition: all var(--dur-fast) var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
 .episode__watched:hover {
   color: var(--text-1);
@@ -418,7 +474,7 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  max-width: 80ch;
+  max-width: 58ch;
 }
 
 /* ---------- Trailer modal ---------- */
@@ -528,6 +584,18 @@ html[data-platform="mobile"] .hero__logo img {
 html[data-platform="mobile"] .hero__overview {
   font-size: var(--fs-small);
   -webkit-line-clamp: 4;
+}
+html[data-platform="mobile"] .hero__overview.is-expanded {
+  -webkit-line-clamp: unset;
+}
+html[data-platform="mobile"] .hero__more {
+  min-height: 44px;
+  margin-bottom: calc(var(--sp-2) * -1);
+}
+html[data-platform="mobile"] .hero--bare .hero__backdrop,
+html[data-platform="mobile"] .hero--bare .hero__shade {
+  height: calc(var(--nav-h) + env(safe-area-inset-top) + 64px + var(--sp-4));
+  min-height: 0;
 }
 html[data-platform="mobile"] .hero__actions .btn--lg {
   height: 46px;

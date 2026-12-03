@@ -6,6 +6,7 @@ import { setPlayed } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
+import { Lingers } from "@/components/Lingers";
 import { showToast } from "@/components/Toast";
 import { ContextMenu } from "./ContextMenu";
 import { AddToListDialog, DeleteDialog, MediaInfoDialog, RefreshDialog } from "./dialogs";
@@ -117,22 +118,27 @@ export function ManageHost() {
   }, [location.pathname]);
 
   if (!isAdmin) return null;
-  const items = dialog?.items ?? [];
   return (
     <>
-      {menu && <ContextMenu menu={menu} key={`${menu.item.Id}-${menu.x}-${menu.y}`} />}
+      <Lingers when={menu}>{(menu) => <ContextMenu menu={menu} key={`${menu.item.Id}-${menu.x}-${menu.y}`} />}</Lingers>
       {selection && <SelectionBar items={[...selection.values()]} />}
-      {dialog?.kind === "delete" && <DeleteDialog items={items} />}
-      {dialog?.kind === "refresh" && <RefreshDialog items={items} />}
-      {dialog?.kind === "collection" && <AddToListDialog items={items} kind="collection" />}
-      {dialog?.kind === "playlist" && <AddToListDialog items={items} kind="playlist" />}
-      {dialog?.kind === "info" && <MediaInfoDialog item={items[0]} />}
-      {dialog?.kind === "metadata" && <MetadataEditor item={items[0]} />}
-      {dialog?.kind === "identify" && <IdentifyDialog items={items} />}
-      {dialog?.kind === "images" && <ImageEditor item={items[0]} />}
-      {dialog?.kind === "subtitles" && <SubtitleEditor item={items[0]} />}
-      {dialog?.kind === "visibility" && <VisibilityDialog items={items} />}
-      {dialog?.kind === "editions" && <EditionsDialog series={items[0]} />}
+      <Lingers when={dialog}>
+        {({ kind, items }) => (
+          <>
+            {kind === "delete" && <DeleteDialog items={items} />}
+            {kind === "refresh" && <RefreshDialog items={items} />}
+            {kind === "collection" && <AddToListDialog items={items} kind="collection" />}
+            {kind === "playlist" && <AddToListDialog items={items} kind="playlist" />}
+            {kind === "info" && <MediaInfoDialog item={items[0]} />}
+            {kind === "metadata" && <MetadataEditor item={items[0]} />}
+            {kind === "identify" && <IdentifyDialog items={items} />}
+            {kind === "images" && <ImageEditor item={items[0]} />}
+            {kind === "subtitles" && <SubtitleEditor item={items[0]} />}
+            {kind === "visibility" && <VisibilityDialog items={items} />}
+            {kind === "editions" && <EditionsDialog series={items[0]} />}
+          </>
+        )}
+      </Lingers>
       <IdentifyQueuePanel />
     </>
   );

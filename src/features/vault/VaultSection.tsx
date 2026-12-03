@@ -29,6 +29,7 @@ import {
 } from "./logic";
 import { checkVault, forgetInVault, hideInVault, importVaultFile, markVisited, useCheckStatus, useVault, useVaultMeta } from "./store";
 import { UserAvatar, useServerUsers } from "./VisibilityDialog";
+import { scrollBehavior } from "@/platform/motion";
 import "./vault.css";
 
 const PAGE = 24;
@@ -509,7 +510,7 @@ export function VaultSection() {
                 onClick={() => {
                   setFilter("restricted");
                   setQuery("");
-                  sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  sectionRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
                 }}
               >
                 <Icon name="lock" size={14} /> {plural(stats.restricted, "title")} restricted

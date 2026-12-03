@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { client, getViews } from "@/api/jellyfin";
@@ -7,6 +7,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon, type IconName } from "@/components/Icon";
 import { JellyfinLogo, JellyfinMark } from "@/components/JellyfinLogo";
+import { Lingers } from "@/components/Lingers";
 import { ToastHost } from "@/components/Toast";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { downloadsSupported } from "@/features/downloads/store";
@@ -18,6 +19,7 @@ import { useUpcomingSync } from "@/features/upcoming/store";
 import { useTogether } from "@/features/together/store";
 import { useVaultNews, useVaultSync, VAULT_PATH } from "@/features/vault/store";
 import { androidApp } from "@/platform/android";
+import { fadeIn } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
 import { installSpatialNavigation } from "@/platform/spatialNavigation";
 
@@ -73,6 +75,8 @@ function ProfileMenu() {
       if (e.key !== "Escape") return;
       e.preventDefault();
       setOpen(false);
+      // Back to the button that opened it, not to nowhere.
+      ref.current?.querySelector<HTMLElement>(".nav__avatar")?.focus();
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", esc);
@@ -90,63 +94,65 @@ function ProfileMenu() {
         <Avatar />
         {vaultNews > 0 && <span className="nav__dot" aria-hidden="true" />}
       </button>
-      {open && (
-        <div className="menu__panel" role="menu">
-          <div className="menu__header">
-            <Avatar size={40} />
-            <div>
-              <div className="menu__name">{user?.Name}</div>
-              <div className="menu__meta">{account?.serverName}</div>
+      <Lingers when={open}>
+        {() => (
+          <div className="menu__panel" role="menu">
+            <div className="menu__header">
+              <Avatar size={40} />
+              <div>
+                <div className="menu__name">{user?.Name}</div>
+                <div className="menu__meta">{account?.serverName}</div>
+              </div>
             </div>
-          </div>
-          <Link className="menu__item" to="/profile" role="menuitem">
-            <Icon name="gear" size={18} /> Profile & settings
-          </Link>
-          {vaultNews > 0 && (
-            <Link className="menu__item" to={VAULT_PATH} role="menuitem">
-              <Icon name="vault" size={18} /> Vault
-              <span className="menu__badge">{vaultNews} missing</span>
+            <Link className="menu__item" to="/profile" role="menuitem">
+              <Icon name="gear" size={18} /> Profile & settings
             </Link>
-          )}
-          {platform === "mobile" && (
-            <Link className="menu__item" to="/watchlist" role="menuitem">
-              <Icon name="bookmark" size={18} /> Watchlist
-            </Link>
-          )}
-          {downloadsSupported() && (
-            <Link className="menu__item" to="/downloads" role="menuitem">
-              <Icon name="download" size={18} /> Downloads
-            </Link>
-          )}
-          {others.length > 0 && <div className="menu__label">Libraries</div>}
-          {others.map((v) => (
-            <Link key={v.Id} className="menu__item" to={`/library/${v.Id}`} role="menuitem">
-              <Icon name="grid" size={18} /> {v.Name}
-            </Link>
-          ))}
-          {isAdmin && (
-            <>
-              <div className="menu__label">Server</div>
-              <a className="menu__item" href={`${client().serverUrl}/web/#/dashboard`} target="_blank" rel="noreferrer" role="menuitem">
-                <Icon name="dashboard" size={18} /> Dashboard <Icon name="external" size={14} className="menu__ext" />
-              </a>
-            </>
-          )}
-          <div className="menu__label">Users</div>
-          {otherAccounts.map((a) => (
-            <button key={`${a.serverId}:${a.userId}`} className="menu__item" onClick={() => switchAccount(a)} role="menuitem">
-              <Icon name="user" size={18} /> {a.userName}
-              <span className="menu__meta menu__meta--inline">{a.serverName}</span>
+            {vaultNews > 0 && (
+              <Link className="menu__item" to={VAULT_PATH} role="menuitem">
+                <Icon name="vault" size={18} /> Vault
+                <span className="menu__badge">{vaultNews} missing</span>
+              </Link>
+            )}
+            {platform === "mobile" && (
+              <Link className="menu__item" to="/watchlist" role="menuitem">
+                <Icon name="bookmark" size={18} /> Watchlist
+              </Link>
+            )}
+            {downloadsSupported() && (
+              <Link className="menu__item" to="/downloads" role="menuitem">
+                <Icon name="download" size={18} /> Downloads
+              </Link>
+            )}
+            {others.length > 0 && <div className="menu__label">Libraries</div>}
+            {others.map((v) => (
+              <Link key={v.Id} className="menu__item" to={`/library/${v.Id}`} role="menuitem">
+                <Icon name="grid" size={18} /> {v.Name}
+              </Link>
+            ))}
+            {isAdmin && (
+              <>
+                <div className="menu__label">Server</div>
+                <a className="menu__item" href={`${client().serverUrl}/web/#/dashboard`} target="_blank" rel="noreferrer" role="menuitem">
+                  <Icon name="dashboard" size={18} /> Dashboard <Icon name="external" size={14} className="menu__ext" />
+                </a>
+              </>
+            )}
+            <div className="menu__label">Users</div>
+            {otherAccounts.map((a) => (
+              <button key={`${a.serverId}:${a.userId}`} className="menu__item" onClick={() => switchAccount(a)} role="menuitem">
+                <Icon name="user" size={18} /> {a.userName}
+                <span className="menu__meta menu__meta--inline">{a.serverName}</span>
+              </button>
+            ))}
+            <button className="menu__item" onClick={addAccount} role="menuitem">
+              <Icon name="swap" size={18} /> Switch user
             </button>
-          ))}
-          <button className="menu__item" onClick={addAccount} role="menuitem">
-            <Icon name="swap" size={18} /> Switch user
-          </button>
-          <button className="menu__item" onClick={() => signOut()} role="menuitem">
-            <Icon name="logout" size={18} /> Sign out
-          </button>
-        </div>
-      )}
+            <button className="menu__item" onClick={() => signOut()} role="menuitem">
+              <Icon name="logout" size={18} /> Sign out
+            </button>
+          </div>
+        )}
+      </Lingers>
     </div>
   );
 }
@@ -232,7 +238,7 @@ function TvRail() {
     { to: "/profile", label: "Profile", icon: "user" },
   ];
   return (
-    <nav className="rail" aria-label="Main">
+    <nav className="rail" aria-label="Main" data-nav-rail>
       <div className="rail__brand">
         <JellyfinMark size={34} />
       </div>
@@ -253,6 +259,9 @@ export function useTvNavigation() {
   const navigate = useNavigate();
   useEffect(() => {
     if (platform !== "tv") return;
+    // A page picked from the rail: the rail closes over it, and the next press starts in the page.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest("[data-nav-rail]")) focused.blur();
     return installSpatialNavigation(() => {
       // In the Android app, Back on the home screen (or the first page opened) leaves the app.
       const atStart = location.pathname === "/" || window.history.state?.idx === 0;
@@ -275,12 +284,25 @@ export function Shell() {
     window.scrollTo({ top: 0 });
   }, [location.pathname]);
 
+  // A page arriving fades in under the navigation, which stays where it is. Not the first
+  // one: the app is already coming in from its loader.
+  const main = useRef<HTMLElement>(null);
+  const arrived = useRef(false);
+  useLayoutEffect(() => {
+    if (!arrived.current) {
+      arrived.current = true;
+      return;
+    }
+    const fade = fadeIn(main.current);
+    return () => fade?.cancel();
+  }, [location.pathname]);
+
   return (
     <div className={`shell shell--${platform}`}>
       {platform === "desktop" && <DesktopNav />}
       {platform === "mobile" && <MobileNav />}
       {platform === "tv" && <TvRail />}
-      <main className="shell__main" id="main">
+      <main className="shell__main" id="main" ref={main}>
         {/* A broken screen keeps the navigation, so the rest of the app stays usable. */}
         <ErrorBoundary resetKey={location.pathname}>
           <Outlet />

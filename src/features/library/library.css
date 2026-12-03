@@ -156,7 +156,7 @@ html[data-platform="mobile"] .filters__group {
 .letters button {
   width: 28px;
   height: 20px;
-  font-size: 0.68rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   color: var(--text-3);
   border-radius: 4px;
@@ -177,6 +177,9 @@ html[data-platform="mobile"] .filters__group {
 .grid .card {
   content-visibility: auto;
   contain-intrinsic-size: var(--poster-w) calc(var(--poster-w) * 1.5 + 48px);
+  /* Skipping off-screen cards also clips each card to its own box. This lets the focus
+     ring, the hover lift and the TV's grown poster draw past it. */
+  overflow-clip-margin: 24px;
 }
 .browse__sentinel {
   min-height: 40px;

@@ -1,7 +1,7 @@
 import { forwardRef, type CSSProperties, type ReactNode } from "react";
 import type { BaseItem } from "@/api/types";
 import { backdropImage, logoImage, posterImage } from "@/api/images";
-import { endsAt, formatRuntime, seasonCountLabel, yearOf } from "@/api/format";
+import { endsAt, formatRuntime, plainText, seasonCountLabel, yearOf } from "@/api/format";
 import { blurHashToDataUrl } from "@/components/blurhash";
 import { Icon } from "@/components/Icon";
 import type { MediaBarConfig } from "./config";
@@ -157,7 +157,7 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
   const poster = posterImage(item, 400);
   const placeholder = config.useBlurHashPlaceholder ? blurHashToDataUrl(backdrop?.blurHash) : undefined;
   const tagline = item.Taglines?.[0];
-  const plot = truncatePlot(item.Overview, config.maxPlotLength);
+  const plot = truncatePlot(plainText(item.Overview), config.maxPlotLength);
   const layout = config.layout;
 
   const style: CSSProperties & Record<string, string> = {};

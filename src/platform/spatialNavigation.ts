@@ -9,6 +9,8 @@
 // time. Scrolling glides towards where it's going and, pressed again on the way, simply
 // heads for the new place, so holding an arrow moves in one smooth motion.
 
+import { prefersReducedMotion } from "./motion";
+
 type Direction = "up" | "down" | "left" | "right";
 type Axis = "x" | "y";
 
@@ -37,7 +39,11 @@ function isTyping(): boolean {
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"]), [data-focusable]';
+// Anything taken out of the tab order (tabindex="-1": a card's hover-only play button, a
+// row's paging arrows, the buttons of a slide that isn't showing) is out of reach of the
+// remote too: those are drawn for a pointer, and focus on one has nothing to show it.
+const FOCUSABLE =
+  'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"]), [data-focusable]';
 
 /** Drawn and reachable. Called only for the few elements in the running, not every one. */
 function shown(el: HTMLElement): boolean {
@@ -56,6 +62,18 @@ function visible(el: HTMLElement): boolean {
 function firstVisible(scope: ParentNode): HTMLElement | null {
   for (const el of scope.querySelectorAll<HTMLElement>(FOCUSABLE)) if (visible(el)) return el;
   return null;
+}
+
+/** Where a page starts: the control nearest its top left, of those on screen. */
+function topLeft(scope: ParentNode): HTMLElement | null {
+  const ranked: { el: HTMLElement; s: number }[] = [];
+  for (const el of scope.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+    const r = el.getBoundingClientRect();
+    if (!hasSize(r) || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+    ranked.push({ el, s: r.top + r.left / 2 });
+  }
+  ranked.sort((a, b) => a.s - b.s);
+  return ranked.find((c) => shown(c.el))?.el ?? null;
 }
 
 function center(r: DOMRect) {
@@ -103,11 +121,11 @@ function score(from: DOMRect, to: DOMRect, dir: Direction): number | null {
 }
 
 /** The nearest element in that direction. Geometry first; style is checked only for the closest few. */
-function nearest(scope: ParentNode, current: HTMLElement, dir: Direction, skip?: Element | null): HTMLElement | null {
+function nearest(scope: ParentNode, current: HTMLElement, dir: Direction, ...skip: (Element | null | undefined)[]): HTMLElement | null {
   const from = current.getBoundingClientRect();
   const ranked: { el: HTMLElement; s: number }[] = [];
   for (const el of scope.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    if (el === current || el.contains(current) || skip?.contains(el)) continue;
+    if (el === current || el.contains(current) || skip.some((s) => s?.contains(el))) continue;
     const r = el.getBoundingClientRect();
     if (!hasSize(r)) continue;
     const s = score(from, r, dir);
@@ -140,6 +158,29 @@ function entryPoint(track: HTMLElement): HTMLElement | null {
   return null;
 }
 
+// ---- the navigation rail and lists with a main control -----------------------------------
+
+const RAIL = "[data-nav-rail]";
+
+/** Coming into the rail: the page you're on, else whatever is level with where you were. */
+function railEntry(rail: HTMLElement, from: HTMLElement): HTMLElement | null {
+  const here = rail.querySelector<HTMLElement>('[aria-current="page"]');
+  if (here && visible(here)) return here;
+  return nearest(rail, from, "left") ?? firstVisible(rail);
+}
+
+/**
+ * Coming into a list ([data-nav-list]) from outside it: the main control ([data-nav-entry])
+ * of the item ([data-nav-item]) you'd land in. An episode list gives its thumbnails, which
+ * play, rather than whichever of an episode's links happens to be nearest.
+ */
+function listEntry(best: HTMLElement, current: HTMLElement): HTMLElement {
+  const list = best.closest("[data-nav-list]");
+  if (!list || list.contains(current)) return best;
+  const entry = best.closest("[data-nav-item]")?.querySelector<HTMLElement>("[data-nav-entry]");
+  return entry && visible(entry) ? entry : best;
+}
+
 // ---- gliding scroll ----------------------------------------------------------------------
 
 type Scroller = HTMLElement | "page";
@@ -153,7 +194,7 @@ const glides = new Map<Scroller, Partial<Record<Axis, Glide>>>();
 /** How quickly a glide closes in: about 95% of the way in three of these (≈ 0.2 s). */
 const GLIDE_MS = 70;
 
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const reducedMotion = prefersReducedMotion;
 
 function scrollPos(s: Scroller, axis: Axis): number {
   if (s === "page") return axis === "y" ? window.scrollY : window.scrollX;
@@ -306,7 +347,9 @@ export function moveFocus(dir: Direction): boolean {
 
   if (!current || current === document.body || !scope.contains(current)) {
     const preferred = scope.querySelector<HTMLElement>("[data-autofocus]");
-    const first = preferred && visible(preferred) ? preferred : firstVisible(scope);
+    // The page before the navigation rail, which comes first in the document.
+    const page = trap ? null : document.querySelector<HTMLElement>("main");
+    const first = preferred && visible(preferred) ? preferred : ((page && topLeft(page)) ?? firstVisible(scope));
     if (!first) return false;
     first.focus({ preventScroll: true });
     follow(first);
@@ -320,13 +363,21 @@ export function moveFocus(dir: Direction): boolean {
   // Up and down go from row to row, past a card's own small buttons (remove, remind),
   // which stay reachable when there's nowhere else to go that way.
   const card = horizontal ? null : current.closest(".card");
-  let best = nearest(pool, current, dir, card) ?? (card ? nearest(pool, current, dir) : null);
+  // The rail is entered sideways only: up from the top of a page isn't a way into it.
+  const rail = trap ? null : document.querySelector<HTMLElement>(RAIL);
+  const inRail = Boolean(rail?.contains(current));
+  const offRail = !horizontal && !inRail ? rail : null;
+  let best = nearest(pool, current, dir, card, offRail) ?? (card ? nearest(pool, current, dir, offRail) : null);
+  // Left with nothing further that way (a row's first card, a page's left edge) opens the
+  // rail, on the page you're on.
+  if (dir === "left" && rail && !inRail && (!best || rail.contains(best))) best = railEntry(rail, current);
   if (!best) return false;
 
-  // Into another carousel from above or below: where you were in it, like a TV app.
   if (!horizontal) {
+    // Into another carousel from above or below: where you were in it, like a TV app.
     const track = best.closest<HTMLElement>(CAROUSEL);
     if (track && !track.contains(current)) best = entryPoint(track) ?? best;
+    best = listEntry(best, current);
   }
 
   best.focus({ preventScroll: true });

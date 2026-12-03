@@ -54,7 +54,7 @@ button.vstat:hover {
   text-overflow: ellipsis;
 }
 .vstat__label {
-  font-size: 0.66rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -301,7 +301,7 @@ button.vstat:hover {
   border-radius: var(--radius-pill);
   background: var(--danger);
   color: #1a0f0f;
-  font-size: 0.62rem;
+  font-size: var(--fs-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -342,13 +342,13 @@ button.vstat:hover {
   background: var(--accent-gradient);
 }
 .vcard__progress-text {
-  font-size: 0.68rem;
+  font-size: var(--fs-micro);
   color: var(--text-3);
   white-space: nowrap;
 }
 .vcard__last,
 .vcard__short {
-  font-size: 0.68rem;
+  font-size: var(--fs-micro);
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -370,7 +370,7 @@ button.vstat:hover {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 0.7rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -387,7 +387,7 @@ button.vstat:hover {
   padding: 0 9px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--line-2);
-  font-size: 0.66rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -630,7 +630,7 @@ button.vstat:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.66rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -638,7 +638,7 @@ button.vstat:hover {
 }
 .vaccess__corner {
   text-align: left !important;
-  font-size: 0.66rem;
+  font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;

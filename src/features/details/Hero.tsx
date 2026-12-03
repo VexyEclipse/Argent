@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import type { BaseItem, MediaStream } from "@/api/types";
 import { backdropImage, logoImage, posterImage } from "@/api/images";
-import { endsAt, formatClock, formatRuntime, progressOf, seasonCountLabel, yearRange, TICKS_PER_SECOND } from "@/api/format";
+import { endsAt, formatClock, formatRuntime, plainText, progressOf, seasonCountLabel, yearRange, TICKS_PER_SECOND } from "@/api/format";
 import { Artwork } from "@/components/Artwork";
 import { blurHashToDataUrl } from "@/components/blurhash";
 import { Button } from "@/components/Button";
@@ -16,6 +16,7 @@ import { canRemind, useReminder } from "@/features/upcoming/reminders";
 import { rememberedVersion, rememberVersion } from "@/features/player/prefs";
 import { pickSource, versionOption } from "@/features/player/streamPlan";
 import { DownloadButton } from "@/features/downloads/DownloadButton";
+import { Lingers } from "@/components/Lingers";
 import { TrailerModal, useTrailer } from "./Trailer";
 import { useItemActions } from "./useItemActions";
 
@@ -50,6 +51,34 @@ interface HeroProps {
   children?: ReactNode;
 }
 
+/** The overview, clamped to a few lines. When there is more, a button shows the rest. */
+function Overview({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const measure = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, expanded]);
+  return (
+    <>
+      <p ref={ref} className={`hero__overview ${expanded ? "is-expanded" : ""}`}>
+        {text}
+      </p>
+      {(clamped || expanded) && (
+        <button className="hero__more" onClick={() => setExpanded((open) => !open)} aria-expanded={expanded}>
+          {expanded ? "Less" : "More"}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, extraActions, seasonCount, children }: HeroProps) {
   const navigate = useNavigate();
   const actions = useItemActions(item);
@@ -80,6 +109,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
     return `/play/${target!.Id}${query ? `?${query}` : ""}`;
   };
 
+  const overview = plainText(item.Overview);
   const meta: ReactNode[] = [];
   const years = yearRange(item);
   if (years) meta.push(years);
@@ -107,14 +137,14 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
 
   return (
     <section
-      className="hero"
+      className={`hero ${backdrop ? "" : "hero--bare"}`}
       onContextMenu={
         isAdmin
           ? (e) => {
               // Right-clicking the page header manages the title itself.
               if ((e.target as HTMLElement).closest("a, input, textarea")) return;
               e.preventDefault();
-              openMenu(item, { x: e.clientX, y: e.clientY });
+              openMenu(item, { x: e.clientX, y: e.clientY }, false, undefined, true);
             }
           : undefined
       }
@@ -153,7 +183,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
           </div>
           {item.Genres?.length ? <div className="hero__genres">{item.Genres.join("  ·  ")}</div> : null}
           {item.Taglines?.[0] && <p className="hero__tagline">{item.Taglines[0]}</p>}
-          {item.Overview && <p className="hero__overview">{item.Overview}</p>}
+          {overview && <Overview key={item.Id} text={overview} />}
 
           <div className="hero__actions">
             {target && (
@@ -231,7 +261,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
                 icon="more"
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
-                  openMenu(item, { x: r.left, y: r.bottom + 8 }, true);
+                  openMenu(item, { x: r.left, y: r.bottom + 8 }, true, undefined, true);
                 }}
                 aria-label="More actions"
                 aria-haspopup="menu"
@@ -271,7 +301,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
           {children}
         </div>
       </div>
-      {trailerOpen && trailer && <TrailerModal trailer={trailer} title={item.Name} onClose={() => setTrailerOpen(false)} />}
+      <Lingers when={trailerOpen && trailer}>{(trailer) => <TrailerModal trailer={trailer} title={item.Name} onClose={() => setTrailerOpen(false)} />}</Lingers>
       {rateDialog.dialog}
     </section>
   );

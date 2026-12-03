@@ -40,9 +40,29 @@ export function yearRange(item: BaseItem): string {
   const start = yearOf(item);
   if (!start) return "";
   if (item.Type !== "Series") return String(start);
-  if (item.Status === "Continuing") return `${start} –`;
+  if (item.Status === "Continuing") return `${start} – present`;
   const end = item.EndDate ? new Date(item.EndDate).getFullYear() : undefined;
   return end && end !== start ? `${start} – ${end}` : String(start);
+}
+
+/**
+ * Overviews and descriptions carry a little HTML (<br>, <i>) and entities, from AniList and
+ * from some of Jellyfin's metadata providers. Text only, with a line break for each <br>.
+ */
+export function plainText(html: string | undefined): string | undefined {
+  if (!html) return undefined;
+  const text = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;|&rsquo;/g, "'")
+    .replace(/&mdash;/g, "—")
+    .replace(/&ndash;/g, "–")
+    .replace(/&hellip;/g, "…")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text || undefined;
 }
 
 export function episodeCode(item: BaseItem): string {

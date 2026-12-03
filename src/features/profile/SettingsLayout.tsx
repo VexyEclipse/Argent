@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/Icon";
+import { scrollBehavior } from "@/platform/motion";
 
 export interface SettingsNavItem {
   id: string;
@@ -100,7 +101,7 @@ export function SettingsNav({ items }: { items: SettingsNavItem[] }) {
     const strip = stripRef.current;
     const link = strip?.querySelector<HTMLElement>(`[data-section="${active}"]`);
     if (!strip || !link || strip.scrollWidth <= strip.clientWidth) return;
-    strip.scrollTo({ left: link.offsetLeft - strip.clientWidth / 2 + link.offsetWidth / 2, behavior: "smooth" });
+    strip.scrollTo({ left: link.offsetLeft - strip.clientWidth / 2 + link.offsetWidth / 2, behavior: scrollBehavior() });
   }, [active]);
 
   const go = (id: string) => {
@@ -108,7 +109,7 @@ export function SettingsNav({ items }: { items: SettingsNavItem[] }) {
     if (!el) return;
     setActive(id);
     jumping.current = Date.now() + 700;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   };
 
   const groups: { name: string; items: SettingsNavItem[] }[] = [];

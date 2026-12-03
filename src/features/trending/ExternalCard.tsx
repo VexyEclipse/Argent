@@ -5,6 +5,7 @@ import { Button } from "@/components/Button";
 import { Artwork } from "@/components/Artwork";
 import { Icon } from "@/components/Icon";
 import { TrailerModal } from "@/features/details/Trailer";
+import { Lingers } from "@/components/Lingers";
 import type { TrendEntry } from "./logic";
 import { trailerFor, useTmdbKey } from "./store";
 
@@ -35,7 +36,7 @@ export function ExternalCard({ entry }: { entry: TrendEntry }) {
           <span className="card__sub">{metaLine(entry).slice(0, 2).join(" · ")}</span>
         </div>
       </button>
-      {open && <ExternalSheet entry={entry} onClose={() => setOpen(false)} />}
+      <Lingers when={open}>{() => <ExternalSheet entry={entry} onClose={() => setOpen(false)} />}</Lingers>
     </div>
   );
 }

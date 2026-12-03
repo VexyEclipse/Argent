@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { Lingers } from "./Lingers";
 
 // One app-wide toast for quick confirmations ("Copied", "Refreshing…"), optionally with
 // an action ("Undo") or two.
@@ -40,23 +41,26 @@ export function ToastHost() {
     );
     return () => window.clearTimeout(t);
   }, [toast]);
-  if (!toast) return null;
   return (
-    <div className={`toast ${toast.actions.length ? "toast--action" : ""}`} role="status" key={toast.id}>
-      {toast.text}
-      {toast.actions.map((action) => (
-        <button
-          key={action.label}
-          className="toast__action"
-          onClick={() => {
-            action.run();
-            current = null;
-            emit();
-          }}
-        >
-          {action.label}
-        </button>
-      ))}
-    </div>
+    <Lingers when={toast}>
+      {(toast) => (
+        <div className={`toast ${toast.actions.length ? "toast--action" : ""}`} role="status" key={toast.id}>
+          {toast.text}
+          {toast.actions.map((action) => (
+            <button
+              key={action.label}
+              className="toast__action"
+              onClick={() => {
+                action.run();
+                current = null;
+                emit();
+              }}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </Lingers>
   );
 }

@@ -139,6 +139,9 @@
     animation: none;
   }
 }
+html[data-motion="reduce"] .hpreview__sound {
+  animation: none;
+}
 
 /* The card stands aside while its preview is out (the preview grows from and back into it). */
 .card.is-expanded .card__media,
@@ -286,12 +289,21 @@ html[data-platform="mobile"] .card__link {
   border-top: 1px solid var(--line-2);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--shadow-3);
-  animation: psheet-in 260ms var(--ease-out);
+  animation: psheet-in var(--dur) var(--ease-out);
 }
 @keyframes psheet-in {
   from {
     transform: translateY(40%);
     opacity: 0;
+  }
+}
+/* Closing: back down the way it came, a shorter way and quicker. */
+.lingers[data-leaving] .psheet {
+  animation: psheet-out var(--dur-fast) var(--ease-in-out) both;
+}
+@keyframes psheet-out {
+  to {
+    transform: translateY(18%);
   }
 }
 .psheet__grip {

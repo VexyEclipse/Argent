@@ -24,7 +24,7 @@ html[data-platform="mobile"] .mediabar + .home__rows {
   filter: blur(60px) saturate(0.6) brightness(0.35);
   transform: scale(1.2);
   opacity: 0.6;
-  transition: background-image 1.2s var(--ease-in-out);
+  transition: background-image var(--dur-hero) var(--ease-in-out);
   pointer-events: none;
 }
 .home > .mediabar {

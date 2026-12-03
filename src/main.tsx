@@ -7,6 +7,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { installErrorLogging } from "@/features/diagnostics/log";
 import { hasDownloads } from "@/features/downloads/store";
+import { applyReduceMotion } from "@/platform/motion";
 import { App } from "./App";
 import "@/design/tokens.css";
 import "@/design/base.css";
@@ -16,6 +17,9 @@ import "@/design/layout.css";
 // Running inside the Argent desktop app (Electron): the CSS leaves room for the
 // native window buttons and makes the top bar draggable.
 if (navigator.userAgent.includes("Electron/")) document.documentElement.dataset.shell = "desktop-app";
+
+// "Reduce animations", before anything is drawn.
+applyReduceMotion();
 
 // Uncaught errors go into the diagnostics report (Profile → Settings → Help).
 installErrorLogging();

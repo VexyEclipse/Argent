@@ -591,7 +591,7 @@ html[data-platform="mobile"] .yir__counts {
   padding: 6px var(--sp-3) 6px 6px;
   border-radius: var(--radius);
   background: var(--bg-2);
-  transition: background var(--dur-fast, 0.15s) ease;
+  transition: background var(--dur-fast) var(--ease-out);
 }
 .mp-order__row.is-moved {
   background: var(--bg-3);

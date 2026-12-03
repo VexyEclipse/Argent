@@ -30,6 +30,10 @@
   opacity: 0;
   transition: opacity var(--dur-slow) var(--ease-out);
 }
+/* A picture already shown this session is in memory: it appears without the fade. */
+.artwork.is-instant img {
+  transition: none;
+}
 .artwork.is-loaded img {
   opacity: 1;
 }
@@ -206,14 +210,15 @@
   height: 22px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  background: rgb(10 10 11 / 0.72);
+  /* Dark enough to read on any poster by itself. No blur behind: a home page carries a few
+     hundred of these, and each blurred one is a layer the TV has to composite. */
+  background: rgb(10 10 11 / 0.84);
   border: 1px solid var(--line-2);
   color: var(--text-1);
   font-size: var(--fs-micro);
   font-weight: 600;
   display: grid;
   place-items: center;
-  backdrop-filter: blur(8px);
 }
 .card__badge--rating {
   right: auto;
@@ -238,10 +243,9 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: rgb(10 10 11 / 0.72);
+  background: rgb(10 10 11 / 0.84);
   border: 1px solid var(--line-2);
   color: var(--silver-100);
-  backdrop-filter: blur(8px);
   pointer-events: none;
 }
 .card__media:has(> .card__badge:not(.card__badge--rating)) .card__lock {
@@ -877,6 +881,9 @@ html[data-platform="tv"] .row__header {
   display: grid;
   place-items: center;
   padding: var(--sp-8);
+  /* Shown only once the wait is long enough to notice: a page that's ready in a moment
+     never flashes one. */
+  animation: appear var(--dur) var(--ease-out) 200ms both;
 }
 .spinner span {
   width: 28px;
@@ -913,6 +920,41 @@ html[data-platform="tv"] .row__header {
   }
 }
 
+/* ---------- Arriving ---------- */
+/* A row seen for the first time settles in from the side it scrolls from: its cards drift
+   left into place while the row fades up. reveal.ts sets the attribute, holding the row
+   back only until it is on screen, and takes it off afterwards. Nothing here hides a row
+   by itself. */
+.row[data-reveal="wait"] {
+  opacity: 0;
+}
+.row[data-reveal="in"] {
+  animation: appear var(--dur-slow) var(--ease-out) var(--reveal-delay, 0ms) backwards;
+  /* The cards start a little past the right edge: that must not widen the page. */
+  overflow-x: clip;
+}
+.row[data-reveal="in"] .row__viewport {
+  animation: row-settle var(--dur-slow) var(--ease-out) var(--reveal-delay, 0ms) backwards;
+}
+@keyframes row-settle {
+  from {
+    translate: 28px 0;
+  }
+}
+
+/* ---------- Leaving ---------- */
+/* A closed menu, dialog, sheet or toast stays on for --dur-fast to fade out (Lingers.tsx
+   keeps it mounted that long): out quicker than it came in, and without the rise. */
+.lingers {
+  display: contents;
+}
+.lingers[data-leaving] > * {
+  pointer-events: none;
+}
+.lingers[data-leaving] :is(.modal-backdrop, .toast, .menu__panel, .cmenu, .mb-settings) {
+  animation: fade-out var(--dur-fast) var(--ease-out) both;
+}
+
 /* ---------- Panels / modals ---------- */
 .panel {
   background: var(--bg-2);
@@ -928,9 +970,11 @@ html[data-platform="tv"] .row__header {
   display: grid;
   place-items: center;
   padding: var(--sp-6);
-  animation: fade-in var(--dur) var(--ease-out);
+  /* The scrim only fades; the panel on it does the rising. */
+  animation: appear var(--dur) var(--ease-out);
 }
 .modal {
+  animation: fade-in var(--dur) var(--ease-out) both;
   width: min(560px, 100%);
   max-height: min(84vh, 760px);
   overflow: auto;

@@ -25,6 +25,8 @@ export interface MenuState {
   y: number;
   /** Opened from a button (the menu then sits below it, keyboard-focused). */
   fromButton: boolean;
+  /** For the title whose page this is: play, watched and the rest are buttons right there, so the menu leaves them out. */
+  ownPage: boolean;
 }
 
 interface State {
@@ -49,8 +51,8 @@ const subscribe = (fn: () => void) => {
   };
 };
 
-export function openMenu(item: BaseItem, at: { x: number; y: number }, fromButton = false, extras?: MenuExtra[]) {
-  set({ menu: { item, x: at.x, y: at.y, fromButton, extras } });
+export function openMenu(item: BaseItem, at: { x: number; y: number }, fromButton = false, extras?: MenuExtra[], ownPage = false) {
+  set({ menu: { item, x: at.x, y: at.y, fromButton, extras, ownPage } });
 }
 
 export const closeMenu = () => set({ menu: null });

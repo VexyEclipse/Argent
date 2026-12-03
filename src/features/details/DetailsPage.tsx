@@ -1,10 +1,10 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type Query } from "@tanstack/react-query";
 import { copyIds } from "@/api/duplicates";
 import { CARD_FIELDS, getEpisodes, getItemFull, getItems, getSeasons } from "@/api/jellyfin";
 import { landscapeImage } from "@/api/images";
-import { episodeCode, formatRuntime, progressOf, seasonTotal } from "@/api/format";
+import { episodeCode, formatRuntime, plainText, progressOf, seasonTotal } from "@/api/format";
 import type { BaseItem } from "@/api/types";
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/Button";
@@ -280,6 +280,9 @@ function EpisodeList({
     queryKey: ["episodes", seriesId, seasonId],
     queryFn: () => getEpisodes(seriesId, seasonId).then((r) => r.Items),
     staleTime: 30_000,
+    // Changing season keeps the last one on screen, dimmed, rather than collapsing the page
+    // to a spinner. Only this show's: another show's episodes are never a stand-in.
+    placeholderData: (previous: BaseItem[] | undefined, from: Query<BaseItem[]> | undefined) => (from?.queryKey[1] === seriesId ? previous : undefined),
   });
   const filler = useFillerIds(seriesId);
   const names = useEpisodeNames(seriesId);
@@ -308,7 +311,7 @@ function EpisodeList({
           Getting episode pictures from TheMovieDb… {stills.total - stills.left} of {stills.total}
         </p>
       )}
-    <ol className="episodes">
+    <ol className={`episodes ${episodes.isPlaceholderData ? "is-stale" : ""}`} inert={episodes.isPlaceholderData} data-nav-list>
       {episodes.data.map((ep) => {
         const progress = progressOf(ep);
         const played = ep.UserData?.Played;
@@ -317,6 +320,7 @@ function EpisodeList({
             key={ep.Id}
             id={`ep-${ep.Id}`}
             className={`episode ${ep.Id === highlightId ? "is-next" : ""}`}
+            data-nav-item
             onContextMenu={
               isAdmin
                 ? (e) => {
@@ -326,7 +330,7 @@ function EpisodeList({
                 : undefined
             }
           >
-            <button className="episode__thumb" onClick={() => navigate(`/play/${ep.Id}`)} aria-label={`Play ${ep.Name}`}>
+            <button className="episode__thumb" onClick={() => navigate(`/play/${ep.Id}`)} aria-label={`Play ${ep.Name}`} data-nav-entry>
               <Artwork image={landscapeImage(ep, 480)} alt="" />
               <span className="episode__play">
                 <Icon name="play" size={20} />
@@ -372,7 +376,7 @@ function EpisodeList({
                   </span>
                 )}
               </div>
-              {ep.Overview && <p className="episode__overview">{ep.Overview}</p>}
+              {ep.Overview && <p className="episode__overview">{plainText(ep.Overview)}</p>}
               {offer?.episodeId === ep.Id && (
                 <div className="episode__offer" role="status">
                   <span>

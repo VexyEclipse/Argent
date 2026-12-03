@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItemFull, getItems } from "@/api/jellyfin";
+import { plainText } from "@/api/format";
 import { personImage } from "@/api/images";
 import { MediaCard } from "@/components/MediaCard";
 import { EmptyState, Spinner } from "@/components/States";
@@ -48,7 +49,7 @@ export default function PersonPage() {
           )}
           {p.Overview && (
             <p className={`person-page__bio ${expanded ? "is-expanded" : ""}`} onClick={() => setExpanded((e) => !e)}>
-              {p.Overview}
+              {plainText(p.Overview)}
             </p>
           )}
         </div>

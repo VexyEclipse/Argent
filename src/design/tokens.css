@@ -27,7 +27,7 @@
   /* Text */
   --text-1: #f5f6f7;
   --text-2: #b4b8bf;
-  --text-3: #80858d;
+  --text-3: #8f949c; /* 4.8:1 even on --bg-4, the lightest surface it sits on */
   --text-on-accent: #0b0b0c;
 
   /* Lines */
@@ -49,7 +49,7 @@
   --fs-h3: 1.05rem;
   --fs-body: 0.95rem;
   --fs-small: 0.82rem;
-  --fs-micro: 0.72rem;
+  --fs-micro: 0.75rem; /* 12px: nothing is set smaller, bar a phone's tab labels */
   --lh-tight: 1.1;
   --lh-body: 1.55;
   --tracking-caps: 0.14em;
@@ -118,9 +118,9 @@
 /* ---- Platform tuning ---- */
 
 html[data-platform="mobile"] {
-  --fs-hero: clamp(1.9rem, 7vw, 2.6rem);
-  --fs-h1: 1.45rem;
-  --fs-h2: 1.12rem;
+  --fs-hero: clamp(1.75rem, 7vw, 2.4rem);
+  --fs-h1: 1.35rem;
+  --fs-h2: 1.05rem;
   --fs-body: 0.92rem;
   --gutter: 16px;
   --section-gap: 26px;
@@ -161,6 +161,8 @@ html[data-platform="tv"] {
   --focus-ring: 0 0 0 3px var(--bg-0), 0 0 0 6px var(--silver-50);
 }
 
+/* Less motion, asked for by the device or in Argent's settings (motion.ts): everything
+   timed with a token happens at once. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;
@@ -168,4 +170,10 @@ html[data-platform="tv"] {
     --dur-slow: 0ms;
     --dur-hero: 0ms;
   }
+}
+html[data-motion="reduce"] {
+  --dur-fast: 0ms;
+  --dur: 0ms;
+  --dur-slow: 0ms;
+  --dur-hero: 0ms;
 }

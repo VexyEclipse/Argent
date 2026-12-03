@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icon";
 import { showToast } from "@/components/Toast";
 import { estimateBytes, formatBytes, QUALITIES, type QualityId } from "./logic";
 import { downloadItems, readQualityChoice, saveQualityChoice, storageEstimate } from "./store";
+import { Lingers } from "@/components/Lingers";
 import "./downloads.css";
 
 /** Size of each choice for these titles: exact for Original, estimated for converted copies. */
@@ -108,6 +109,6 @@ export function useDownloadDialog() {
   const [state, setState] = useState<{ items: BaseItem[]; title: string } | null>(null);
   return {
     open: (items: BaseItem[], title: string) => setState({ items, title }),
-    dialog: state && <DownloadDialog items={state.items} title={state.title} onClose={() => setState(null)} />,
+    dialog: <Lingers when={state}>{(state) => <DownloadDialog items={state.items} title={state.title} onClose={() => setState(null)} />}</Lingers>,
   };
 }

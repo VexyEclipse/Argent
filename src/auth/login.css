@@ -13,6 +13,10 @@
     radial-gradient(1200px 600px at 20% -10%, rgb(185 189 196 / 0.08), transparent 60%),
     radial-gradient(900px 500px at 110% 110%, rgb(185 189 196 / 0.05), transparent 60%), var(--bg-0);
 }
+/* The first thing anyone sees: it may take its time arriving. */
+.login__panel.fade-in {
+  animation-duration: var(--dur-slow);
+}
 .login__panel {
   position: relative;
   width: min(440px, 100%);

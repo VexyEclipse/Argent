@@ -16,8 +16,9 @@
   /* No border: a gradient background repeats into a transparent border and draws a
      dark line along the bottom edge. The scrolled state uses a shadow hairline. */
 }
+/* Colour under the gradient, not instead of it, so the change fades rather than pops. */
 .nav.is-solid {
-  background: rgb(9 9 10 / 0.86);
+  background-color: rgb(9 9 10 / 0.86);
   backdrop-filter: blur(18px) saturate(1.1);
   box-shadow: 0 1px 0 var(--line-1);
 }
@@ -208,7 +209,8 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 0.66rem;
+  /* 10px, the size phones use for tab labels: the one place type goes under --fs-micro. */
+  font-size: 0.625rem;
   font-weight: 500;
   color: var(--text-3);
   -webkit-tap-highlight-color: transparent;
@@ -282,7 +284,7 @@
 /* TV focus: the focused card grows a little in place and gets the ring at once. Only
    transform animates (no lift, no shadow fade), which a TV's GPU draws without repainting. */
 html[data-platform="tv"] .card__media {
-  transition: transform 200ms var(--ease-out);
+  transition: transform var(--dur) var(--ease-out);
 }
 html[data-platform="tv"] .card__link:focus-visible .card__media {
   transform: scale(1.06);
@@ -290,6 +292,11 @@ html[data-platform="tv"] .card__link:focus-visible .card__media {
 html[data-platform="tv"] .card__veil,
 html[data-platform="tv"] .card__media::after {
   transition: none;
+}
+/* The play disc is a promise about OK: shown only on cards that play (Continue Watching,
+   Next Up), not on ones that open their page. */
+html[data-platform="tv"] .card__link:not([href*="/play/"]):focus-visible + .card__overlay .card__play {
+  opacity: 0;
 }
 html[data-platform="tv"] .btn:focus-visible {
   background: var(--silver-50);

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { scrollBehavior } from "@/platform/motion";
 import { Icon } from "./Icon";
+import { useReveal } from "./reveal";
 import { CardSkeleton, type CardVariant } from "./MediaCard";
 
 interface Props {
@@ -27,6 +29,8 @@ export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", chi
   // reordered, added in front or change size), and that is undone straight away.
   const moved = useRef(false);
   const settle = useRef(0);
+  const section = useRef<HTMLElement>(null);
+  useReveal(section, title);
 
   const holdStart = useCallback(() => {
     const el = track.current;
@@ -74,11 +78,11 @@ export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", chi
     const el = track.current;
     if (!el) return;
     userMoves();
-    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
+    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: scrollBehavior() });
   };
 
   return (
-    <section className={`row row--${variant} ${className}`}>
+    <section className={`row row--${variant} ${className}`} ref={section}>
       <header className="row__header">
         <div className="row__titles">
           {eyebrow && <span className="eyebrow">{eyebrow}</span>}

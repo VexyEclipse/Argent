@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getItem } from "@/api/jellyfin";
 import { logoImage } from "@/api/images";
-import { episodeCode, formatRuntime, joinDots, yearOf } from "@/api/format";
+import { episodeCode, formatRuntime, joinDots, plainText, yearOf } from "@/api/format";
 import type { BaseItem } from "@/api/types";
 import { FillerBadge } from "@/features/filler/FillerBadge";
 import { useEpisodeTitle } from "@/features/filler/names";
@@ -26,7 +26,7 @@ export function PauseInfo({ item }: { item: BaseItem }) {
   const people = [...(item.People ?? []), ...(series.data?.People ?? [])];
   const cast = [...new Set(people.filter((p) => p.Type === "Actor" || p.Type === "GuestStar").map((p) => p.Name))].slice(0, 5);
   const director = people.find((p) => p.Type === "Director")?.Name;
-  const overview = item.Overview || series.data?.Overview;
+  const overview = plainText(item.Overview || series.data?.Overview);
   const meta = joinDots([
     !episode && yearOf(item),
     item.OfficialRating ?? series.data?.OfficialRating,
