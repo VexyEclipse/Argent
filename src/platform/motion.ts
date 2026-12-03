@@ -39,6 +39,12 @@ export const prefersReducedMotion = (): boolean => document.documentElement.data
 /** For scrollTo, scrollBy and scrollIntoView: a glide, or a jump when less motion is wanted. */
 export const scrollBehavior = (): ScrollBehavior => (prefersReducedMotion() ? "auto" : "smooth");
 
+/**
+ * Whether one page can dissolve into the next: the browser has view transitions, motion
+ * isn't reduced, and somebody is looking.
+ */
+export const canDissolve = (): boolean => typeof document.startViewTransition === "function" && !prefersReducedMotion() && document.visibilityState === "visible";
+
 /** A token from tokens.css as it stands now: the durations are 0ms when less motion is wanted. */
 const token = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 

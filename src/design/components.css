@@ -920,6 +920,22 @@ html[data-platform="tv"] .row__header {
   }
 }
 
+/* ---------- Page to page ---------- */
+/* The page you leave dissolves into the one you reach (Shell.tsx starts it; the browser
+   holds a picture of each). Both run on one curve for one length, so at every moment the
+   two add up to a whole picture: no dip to black on the way, and the navigation, which is
+   the same in both, holds still. The curve starts fast, so the new page is mostly there
+   in the first third and the rest is a soft tail. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-page);
+  animation-timing-function: var(--ease-out);
+}
+/* Clicks go to the page underneath, never to the pictures of it. */
+::view-transition {
+  pointer-events: none;
+}
+
 /* ---------- Arriving ---------- */
 /* A row seen for the first time settles in from the side it scrolls from: its cards drift
    left into place while the row fades up. reveal.ts sets the attribute, holding the row

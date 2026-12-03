@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, UNSAFE_LocationContext as LocationContext, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { client, getViews } from "@/api/jellyfin";
 import { isAnimeLibrary, useLibraryGroups } from "@/api/libraries";
@@ -19,7 +19,7 @@ import { useUpcomingSync } from "@/features/upcoming/store";
 import { useTogether } from "@/features/together/store";
 import { useVaultNews, useVaultSync, VAULT_PATH } from "@/features/vault/store";
 import { androidApp } from "@/platform/android";
-import { fadeIn } from "@/platform/motion";
+import { canDissolve, fadeIn } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
 import { installSpatialNavigation } from "@/platform/spatialNavigation";
 
@@ -271,43 +271,102 @@ export function useTvNavigation() {
   }, [platform, navigate, location.pathname]);
 }
 
-export function Shell() {
+/** The longest a page change waits for the new page before the dissolve goes ahead without it. */
+const SWAP_LIMIT_MS = 1500;
+
+/**
+ * The page inside the shell. Going to another page dissolves the one you leave into the one
+ * you reach: the old page stays on screen, at the address it had, until the browser has its
+ * picture, and only then gives way. Where the browser can't dissolve (and on TV, which has
+ * no frames to spare), the new page fades in instead.
+ */
+function Page() {
   const platform = usePlatform();
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const outlet = useOutlet();
+  const [shownPath, setShownPath] = useState(location.pathname);
+  // Between the address changing and the new page taking over, the old page is held.
+  const held = shownPath !== location.pathname;
+  const last = useRef({ location, navigationType, outlet });
+  useLayoutEffect(() => {
+    if (!held) last.current = { location, navigationType, outlet };
+  });
+
+  const main = useRef<HTMLElement>(null);
+  const waiting = useRef<(() => void)[]>([]);
+  const dissolving = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!held) return;
+    const path = location.pathname;
+    // Resolves once the new page is in the document (or has taken too long), which is when
+    // the browser takes its second picture.
+    const swap = () =>
+      new Promise<void>((done) => {
+        waiting.current.push(done);
+        window.setTimeout(done, SWAP_LIMIT_MS);
+        startTransition(() => setShownPath(path));
+      });
+    if (platform !== "tv" && canDissolve()) {
+      dissolving.current = true;
+      document.startViewTransition(swap);
+    } else void swap();
+  }, [held, location.pathname, platform]);
+
+  // Leaving the shell altogether (for the player) mid-change: nothing is left waiting.
+  useEffect(
+    () => () => {
+      for (const done of waiting.current.splice(0)) done();
+    },
+    [],
+  );
+
+  const arrived = useRef(false);
+  useLayoutEffect(() => {
+    // Not the first page: the app is already coming in from its loader.
+    if (!arrived.current) {
+      arrived.current = true;
+      return;
+    }
+    if (held) return;
+    window.scrollTo({ top: 0 });
+    for (const done of waiting.current.splice(0)) done();
+    if (dissolving.current) {
+      dissolving.current = false;
+      return;
+    }
+    const fade = fadeIn(main.current);
+    return () => fade?.cancel();
+    // Runs when the page on screen changes, not on every address change.
+  }, [shownPath]);
+
+  const page = held ? last.current : { location, navigationType, outlet };
+  const where = useMemo(() => ({ location: page.location, navigationType: page.navigationType }), [page.location, page.navigationType]);
+  return (
+    <main className="shell__main" id="main" ref={main}>
+      {/* A broken screen keeps the navigation, so the rest of the app stays usable. */}
+      <ErrorBoundary resetKey={shownPath}>
+        <LocationContext.Provider value={where}>{page.outlet}</LocationContext.Provider>
+      </ErrorBoundary>
+    </main>
+  );
+}
+
+export function Shell() {
+  const platform = usePlatform();
   const navigate = useNavigate();
   const openPath = useCallback((path: string) => navigate(path), [navigate]);
   useUpcomingSync(openPath);
   useNewArrivalsSync();
   useVaultSync();
 
-  useEffect(() => {
-    window.scrollTo({ top: 0 });
-  }, [location.pathname]);
-
-  // A page arriving fades in under the navigation, which stays where it is. Not the first
-  // one: the app is already coming in from its loader.
-  const main = useRef<HTMLElement>(null);
-  const arrived = useRef(false);
-  useLayoutEffect(() => {
-    if (!arrived.current) {
-      arrived.current = true;
-      return;
-    }
-    const fade = fadeIn(main.current);
-    return () => fade?.cancel();
-  }, [location.pathname]);
-
   return (
     <div className={`shell shell--${platform}`}>
       {platform === "desktop" && <DesktopNav />}
       {platform === "mobile" && <MobileNav />}
       {platform === "tv" && <TvRail />}
-      <main className="shell__main" id="main" ref={main}>
-        {/* A broken screen keeps the navigation, so the rest of the app stays usable. */}
-        <ErrorBoundary resetKey={location.pathname}>
-          <Outlet />
-        </ErrorBoundary>
-      </main>
+      <Page />
       <RatePromptHost />
       <UpdatePrompt />
       <ManageHost />

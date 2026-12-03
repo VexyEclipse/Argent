@@ -92,6 +92,8 @@
   --dur: 240ms;
   --dur-slow: 600ms;
   --dur-hero: 900ms;
+  /* One page dissolving into the next. */
+  --dur-page: 360ms;
 
   /* Chrome */
   --nav-h: 68px;
@@ -169,6 +171,7 @@ html[data-platform="tv"] {
     --dur: 0ms;
     --dur-slow: 0ms;
     --dur-hero: 0ms;
+    --dur-page: 0ms;
   }
 }
 html[data-motion="reduce"] {
@@ -176,4 +179,5 @@ html[data-motion="reduce"] {
   --dur: 0ms;
   --dur-slow: 0ms;
   --dur-hero: 0ms;
+  --dur-page: 0ms;
 }
