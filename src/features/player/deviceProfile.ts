@@ -21,6 +21,29 @@ const isSafari = /Safari\//.test(ua) && !isChromium;
 const isTizen = /Tizen/i.test(ua);
 const isWebOS = /Web0S|webOS/i.test(ua);
 
+// Browsers say yes to AV1 even when they can only decode it in software (Edge on Windows
+// does it through the AV1 Video Extension on GPUs without an AV1 decoder), and a 10-bit
+// 1080p episode then plays at half speed. Media Capabilities tells the two apart: software
+// decoding isn't "power efficient". Where AV1 would be software, the server converts it
+// instead, which a GPU does many times faster than real time. Unknown stays supported.
+let av1Hardware: boolean | null = null;
+
+const av1Decodes = (codecs: string) =>
+  navigator.mediaCapabilities.decodingInfo({
+    type: "media-source",
+    video: { contentType: `video/mp4; codecs="${codecs}"`, width: 1920, height: 1080, bitrate: 4_000_000, framerate: 24 },
+  });
+
+/** Settles once the AV1 check is done; await it before building a profile. */
+export const codecProbe: Promise<void> =
+  typeof navigator !== "undefined" && "mediaCapabilities" in navigator
+    ? Promise.all([av1Decodes("av01.0.08M.08"), av1Decodes("av01.0.08M.10")])
+        .then(([eight, ten]) => {
+          if (eight.supported || ten.supported) av1Hardware = eight.powerEfficient || ten.powerEfficient;
+        })
+        .catch(() => {})
+    : Promise.resolve();
+
 export interface CodecSupport {
   h264: boolean;
   hevc: boolean;
@@ -51,12 +74,13 @@ export interface Capabilities extends CodecSupport {
 
 function codecSupport(test: (type: string) => boolean): CodecSupport {
   const anyOf = (...types: string[]) => types.some(test);
+  const av1Ok = av1Hardware !== false;
   return {
     h264: anyOf('video/mp4; codecs="avc1.640029"', 'video/mp4; codecs="avc1.42E01E"'),
     hevc: anyOf('video/mp4; codecs="hvc1.1.6.L120.90"', 'video/mp4; codecs="hev1.1.6.L120.90"', 'video/mp4; codecs="hvc1.2.4.L153.B0"'),
     hevc10: anyOf('video/mp4; codecs="hvc1.2.4.L153.B0"', 'video/mp4; codecs="hev1.2.4.L153.B0"'),
-    av1: anyOf('video/mp4; codecs="av01.0.05M.08"', 'video/mp4; codecs="av01.0.08M.10"'),
-    av1_10: anyOf('video/mp4; codecs="av01.0.08M.10"'),
+    av1: av1Ok && anyOf('video/mp4; codecs="av01.0.05M.08"', 'video/mp4; codecs="av01.0.08M.10"'),
+    av1_10: av1Ok && anyOf('video/mp4; codecs="av01.0.08M.10"'),
     vp9: anyOf('video/webm; codecs="vp9"', 'video/mp4; codecs="vp09.00.10.08"'),
     aac: anyOf('audio/mp4; codecs="mp4a.40.2"'),
     mp3: anyOf("audio/mpeg", 'audio/mp4; codecs="mp3"'),

@@ -5,7 +5,7 @@ import type { BaseItem, MediaSource, MediaStream } from "@/api/types";
 import { logEvent } from "@/features/diagnostics/log";
 import { skipFiller } from "@/features/filler/store";
 import { isAssCodec } from "./assRenderer";
-import { buildDeviceProfile, capabilities } from "./deviceProfile";
+import { buildDeviceProfile, capabilities, codecProbe } from "./deviceProfile";
 import { asVtt, builtTracks, clientDelivered, deliveryOf, fontAttachments, pickSource, serverWork, type PlayMethod } from "./streamPlan";
 
 export type { PlayMethod };
@@ -145,6 +145,7 @@ export async function requestStream(item: BaseItem, opts: StreamOptions): Promis
   const versions = item.MediaSources ?? [];
   const mediaSourceId = pickSource(versions, opts.mediaSourceId)?.Id ?? item.Id;
   const external = Boolean(opts.profile);
+  await codecProbe;
   const info = await getPlaybackInfo(item.Id, {
     MediaSourceId: mediaSourceId,
     DeviceProfile: opts.profile ?? buildDeviceProfile(opts.maxBitrate, { burnInAss: opts.burnInSubtitles, compatibleAudio: opts.compatibleAudio }),
