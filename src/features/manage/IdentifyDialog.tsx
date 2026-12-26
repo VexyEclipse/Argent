@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { plainError } from "@/api/errors";
 import { getItemFull } from "@/api/jellyfin";
 import { canIdentify, searchForMatch, type RemoteSearchResult } from "@/api/manage";
 import type { BaseItem } from "@/api/types";
@@ -25,7 +26,6 @@ const ID_FIELDS: Record<string, [string, string, string][]> = {
   BoxSet: [["Tmdb", "TMDb collection id", ""]],
 };
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const yearOf = (r: RemoteSearchResult) => r.ProductionYear ?? (r.PremiereDate ? new Date(r.PremiereDate).getFullYear() : undefined);
 
 /**
@@ -67,7 +67,7 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
     try {
       setResults(await searchForMatch(item, { name, year: year ? parseInt(year, 10) : undefined, providerIds: ids }));
     } catch (e) {
-      setError(errorText(e));
+      setError(plainError(e));
       setResults(null);
     } finally {
       setSearching(false);

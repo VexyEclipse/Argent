@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { trackTitle } from "@/api/format";
 import type { BaseItem } from "@/api/types";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { showToast } from "@/components/Toast";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { estimateBytes, formatBytes, QUALITIES, type QualityId } from "./logic";
 import { downloadItems, readQualityChoice, saveQualityChoice, storageEstimate } from "./store";
 import { Lingers } from "@/components/Lingers";
@@ -18,6 +20,8 @@ function sizeFor(items: BaseItem[], quality: QualityId): number {
 /** Choose a quality (and, for one title, an audio track), then queue the download. */
 export function DownloadDialog({ items, title, onClose }: { items: BaseItem[]; title: string; onClose: () => void }) {
   const navigate = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
   const [quality, setQuality] = useState<QualityId>(readQualityChoice);
   const audioTracks = items.length === 1 ? (items[0].MediaSources?.[0]?.MediaStreams ?? []).filter((s) => s.Type === "Audio") : [];
   const [audio, setAudio] = useState<number | undefined>(items[0]?.MediaSources?.[0]?.DefaultAudioStreamIndex);
@@ -50,7 +54,7 @@ export function DownloadDialog({ items, title, onClose }: { items: BaseItem[]; t
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()} data-nav-trap>
-      <div className="modal dl-dialog" role="dialog" aria-modal="true" aria-label={`Download ${title}`}>
+      <div ref={box} tabIndex={-1} className="modal dl-dialog" role="dialog" aria-modal="true" aria-label={`Download ${title}`}>
         <header className="dl-dialog__head">
           <div>
             <h2 className="modal__title">Download</h2>
@@ -78,7 +82,7 @@ export function DownloadDialog({ items, title, onClose }: { items: BaseItem[]; t
             <select className="select" value={audio ?? ""} onChange={(e) => setAudio(Number(e.target.value))}>
               {audioTracks.map((a) => (
                 <option key={a.Index} value={a.Index}>
-                  {a.DisplayTitle || a.Language || `Track ${a.Index}`}
+                  {trackTitle(a)}
                 </option>
               ))}
             </select>
@@ -95,7 +99,7 @@ export function DownloadDialog({ items, title, onClose }: { items: BaseItem[]; t
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" icon="download" onClick={start} autoFocus>
+          <Button variant="primary" icon="download" onClick={start} data-autofocus>
             Download{items.length > 1 ? ` ${items.length}` : ""}
           </Button>
         </footer>

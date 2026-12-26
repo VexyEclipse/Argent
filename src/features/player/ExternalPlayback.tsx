@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { backdropImage, logoImage } from "@/api/images";
+import { plainError } from "@/api/errors";
 import { client } from "@/api/jellyfin";
 import { episodeCode } from "@/api/format";
 import type { BaseItem, MediaSegment } from "@/api/types";
@@ -122,7 +123,7 @@ export function ExternalPlayback(props: {
       let creditsSkipped = false;
       const result: ExternalResult = await engine.play(request, (st) => {
         state.current = st;
-        const skip = autoSkipNow(p.segments, st.position, autoSkip, { hasNext: Boolean(p.next), done: skipped });
+        const skip = autoSkipNow(p.segments, st.position, autoSkip, { hasNext: Boolean(p.next) && p.item.Type === "Episode", done: skipped });
         if (skip) {
           skipped.add(skip.Id);
           if (skip.Type === "Outro") {
@@ -184,9 +185,8 @@ export function ExternalPlayback(props: {
       }
     })().catch((e) => {
       if (cancelled) return;
-      const message = e instanceof Error ? e.message : "Playback failed.";
-      logEvent("playback", `${engine.name}: ${message}`, "error");
-      setError(message);
+      logEvent("playback", `${engine.name}: ${e instanceof Error ? e.message : e}`, "error");
+      setError(plainError(e, "Playback failed."));
     });
     return () => {
       // Leaving the page (Back, another title) closes the other player too.

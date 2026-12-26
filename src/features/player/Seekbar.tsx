@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { client } from "@/api/jellyfin";
 import { formatClock } from "@/api/format";
 import type { BaseItem, TrickplayInfo } from "@/api/types";
+import { chapterIndexAt } from "./playerLogic";
 
 interface Props {
   item: BaseItem;
@@ -29,6 +30,9 @@ export function Seekbar({ item, mediaSourceId, current, duration, buffered, onSe
   const [dragging, setDragging] = useState<number | null>(null);
   const trick = trickplayFor(item, mediaSourceId);
   const chapters = (item.Chapters ?? []).map((c) => c.StartPositionTicks / 10_000_000).filter((t) => t > 1 && t < duration - 1);
+
+  /** The chapter a time falls in, by its name. */
+  const chapterAt = (t: number) => item.Chapters?.[chapterIndexAt(item.Chapters, t)]?.Name;
 
   const at = (clientX: number) => {
     const r = bar.current!.getBoundingClientRect();
@@ -113,6 +117,7 @@ export function Seekbar({ item, mediaSourceId, current, duration, buffered, onSe
       {preview !== null && (
         <div className="seek__preview" style={{ left: pct(preview) }}>
           {thumb && <div className="seek__thumb" style={thumb} />}
+          {chapterAt(preview) && <span className="seek__chapter-name">{chapterAt(preview)}</span>}
           <span>{formatClock(preview)}</span>
         </div>
       )}

@@ -67,6 +67,8 @@ interface DesktopBridge {
    * folder was there, "missing" when neither is on this computer. Absent before 0.8.9.
    */
   showInFolder?(path: string): Promise<"shown" | "folder" | "missing" | "invalid">;
+  /** Asks Jellyseerr, which a page can't call itself; rejects when it can't be reached. Absent before 0.8.43. */
+  seerr?(request: { address: string; userId: string; method: "GET" | "POST"; path: string; body?: string }): Promise<{ status: number; body: string }>;
 }
 
 export const desktop: DesktopBridge | null = (window as unknown as { argentDesktop?: DesktopBridge }).argentDesktop ?? null;

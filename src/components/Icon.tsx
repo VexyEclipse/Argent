@@ -117,6 +117,7 @@ const PATHS = {
     </>
   ),
   star: <path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.6-5 2.6 1-5.6-4.1-3.9 5.6-.8z" fill="currentColor" stroke="none" />,
+  starOutline: <path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.6-5 2.6 1-5.6-4.1-3.9 5.6-.8z" />,
   grid: (
     <>
       <rect x="4" y="4" width="7" height="7" rx="1.5" />
@@ -200,6 +201,17 @@ const PATHS = {
     </>
   ),
   more: <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth={3} />,
+  wrench: (
+    <path d="M14.8 6.2a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.3-3.3a5.6 5.6 0 0 1-7.4 7.4l-6.6 6.6a2.05 2.05 0 0 1-2.9-2.9l6.6-6.6a5.6 5.6 0 0 1 7.4-7.4z" />
+  ),
+  moon: <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z" />,
+  chapters: <path d="M4.5 6.5h15M4.5 12h9M4.5 17.5h15M17.5 10v4" />,
+  keyboard: (
+    <>
+      <rect x="3" y="6.5" width="18" height="11" rx="2" />
+      <path d="M7 10.2h.01M10.3 10.2h.01M13.7 10.2h.01M17 10.2h.01M8.5 14h7" />
+    </>
+  ),
   pencil: <path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3ZM13.5 8.5l2 2" />,
   trash: <path d="M5 7h14M10 7V5h4v2M7 7l1 12.5h8L17 7M10.5 11v5M13.5 11v5" />,
   refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" />,
@@ -245,6 +257,7 @@ const PATHS = {
     </>
   ),
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
+  grip: <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth={3} />,
   trending: <path d="m3.5 17 6-6 4 4 7-7.5M14.5 7.5h6v6" />,
   arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
   lock: (

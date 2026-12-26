@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld("argentDesktop", {
   chooseMpv: () => ipcRenderer.invoke("mpv:choose"),
   /** Shows a file (or opens a folder) of the server's in File Explorer: "shown" | "folder" | "missing" | "invalid". */
   showInFolder: (path) => ipcRenderer.invoke("file:show", path),
+  /** Asks Jellyseerr; resolves to { status, body }, and rejects when it can't be reached. */
+  seerr: (request) => ipcRenderer.invoke("seerr", request),
   /** Chromecast: looks for devices for a minute; resolves with those known so far. */
   castScan: () => ipcRenderer.invoke("cast:scan"),
   /** Starts (or joins) a receiver app on a device. */

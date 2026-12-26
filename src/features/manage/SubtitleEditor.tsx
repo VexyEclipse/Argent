@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { trackTitle } from "@/api/format";
+import { plainError } from "@/api/errors";
 import { getItemFull } from "@/api/jellyfin";
 import { LANGUAGES } from "@/api/languages";
 import { deleteSubtitle, downloadRemoteSubtitle, searchRemoteSubtitles, uploadSubtitle, type RemoteSubtitle } from "@/api/manage";
@@ -9,8 +11,6 @@ import { Button } from "@/components/Button";
 import { Spinner } from "@/components/States";
 import { showToast } from "@/components/Toast";
 import { Dialog } from "./Dialog";
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
 export function SubtitleEditor({ item }: { item: BaseItem }) {
   const qc = useQueryClient();
@@ -41,7 +41,7 @@ export function SubtitleEditor({ item }: { item: BaseItem }) {
       qc.invalidateQueries({ queryKey: ["item", item.Id] });
       showToast(message);
     } catch (e) {
-      setError(errorText(e));
+      setError(plainError(e));
     } finally {
       setBusy(false);
     }
@@ -60,7 +60,7 @@ export function SubtitleEditor({ item }: { item: BaseItem }) {
           <ul className="msub__list">
             {streams.map((s) => (
               <li key={s.Index} className="msub__row">
-                <span className="msub__name">{s.DisplayTitle || s.Language || `Track ${s.Index}`}</span>
+                <span className="msub__name">{trackTitle(s)}</span>
                 <span className="msub__tags">
                   {s.Codec && <span className="badge">{s.Codec.toUpperCase()}</span>}
                   {s.IsExternal ? <span className="badge">External</span> : <span className="badge">Embedded</span>}
@@ -114,7 +114,7 @@ export function SubtitleEditor({ item }: { item: BaseItem }) {
           (results.isPending ? (
             <Spinner label="Searching providers" />
           ) : results.isError ? (
-            <p className="mdialog__error">{errorText(results.error)}. Subtitle providers are set up in the server dashboard.</p>
+            <p className="mdialog__error">{plainError(results.error)}. Subtitle providers are set up in the server dashboard.</p>
           ) : results.data?.length ? (
             <ul className="msub__list msub__results">
               {results.data.map((s) => (

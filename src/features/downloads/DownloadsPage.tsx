@@ -5,6 +5,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import { formatBytes, groupDownloads, percentOf, type DownloadRecord } from "./logic";
 import { downloadsSupported, fileUrl, pauseDownload, removeDownload, retryDownload, storageEstimate, useDownloads } from "./store";
 import "./downloads.css";
@@ -84,6 +85,7 @@ function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
 }
 
 export default function DownloadsPage() {
+  usePageTitle("Downloads");
   const { status: auth } = useAuth();
   const offline = auth === "offline";
   const records = useDownloads();

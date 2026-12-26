@@ -4,7 +4,12 @@
 // most complete copy, carrying the watch state of them all, with any picture, title or
 // story it lacks taken from the others.
 
+import { folderOf, folderSeason, pathOf, releaseGroup } from "./fileNames";
+import { withOtherSeries } from "./otherSeries";
+import { inOrder, isApart, sortByLength, withMisreadNumbers, withNumbersFromNames, withOwnNumbers } from "./sameEpisode";
 import type { BaseItem } from "./types";
+
+export { folderOf, folderSeason, releaseGroup };
 
 const letters = (s: string) =>
   s
@@ -53,7 +58,6 @@ export function inLibraryPath(path: string | undefined, roots: readonly string[]
   return roots.some((r) => p.startsWith(r.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() + "/"));
 }
 
-const pathOf = (e: Pick<BaseItem, "MediaSources" | "Path">) => e.MediaSources?.[0]?.Path ?? e.Path;
 const inLibrary = (e: Pick<BaseItem, "MediaSources" | "Path">, roots: readonly string[] | null) => inLibraryPath(pathOf(e), roots);
 
 /** A copy with both a picture track and a sound track (a cut-off or broken file may lack one). */
@@ -97,29 +101,6 @@ function withNumber(e: BaseItem): BaseItem {
   return n ? { ...e, IndexNumber: n.episode, ParentIndexNumber: e.ParentIndexNumber ?? n.season } : e;
 }
 
-const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const ORDINAL_WORDS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
-const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
-const PART = "(?:season|series|part|cour|staffel|saison|temporada)";
-
-/**
- * The season a folder's name says it holds, whatever Jellyfin made of it: "Season 2",
- * "Part 2", "Part II", "Season Two", "2nd Season", "Second Season", "S2". Null when the
- * name says none ("Original", "Specials").
- */
-export function folderSeason(name: string): number | null {
-  const n = name.toLowerCase().replace(/[._]+/g, " ").trim();
-  const counted = new RegExp(`\\b${PART}\\s*-?\\s*(\\d{1,2}|${ROMAN.join("|")}|${COUNT_WORDS.join("|")})\\b`).exec(n);
-  if (counted) {
-    const w = counted[1];
-    return /^\d+$/.test(w) ? Number(w) : COUNT_WORDS.indexOf(w) + 1 || ROMAN.indexOf(w) + 1;
-  }
-  const ordinal = new RegExp(`\\b(?:(\\d{1,2})(?:st|nd|rd|th)|(${ORDINAL_WORDS.join("|")}))\\s+${PART}\\b`).exec(n);
-  if (ordinal) return ordinal[1] ? Number(ordinal[1]) : ORDINAL_WORDS.indexOf(ordinal[2]) + 1;
-  const short = /^s(\d{1,2})$/.exec(n);
-  return short ? Number(short[1]) : null;
-}
-
 /**
  * An episode in a folder whose name says another season than Jellyfin gave it ("Part 2"
  * isn't a season folder to Jellyfin, so its episodes count as season 1), moved to that
@@ -157,11 +138,12 @@ function prepared(e: BaseItem, settings: EditionSettings): BaseItem {
 }
 
 /**
- * Episodes moved to another season by their folder, and those of a folder that isn't an
- * edition, go after that season's others (Jellyfin sorted them in among season 1's).
+ * Episodes moved to another season by their folder, those of a folder that isn't an
+ * edition, and ones that only share an episode's number (a film kept with the show) go
+ * after that season's others (Jellyfin sorted them in among season 1's).
  */
 function placeBySeason(episodes: BaseItem[]): BaseItem[] {
-  const apart = (e: BaseItem) => e.SeasonFromFolder || e.SeparateFolder;
+  const apart = (e: BaseItem) => e.SeasonFromFolder || e.SeparateFolder || isApart(e);
   if (!episodes.some(apart)) return episodes;
   const out = episodes.filter((e) => !apart(e));
   for (const e of episodes.filter(apart)) {
@@ -191,6 +173,8 @@ export function episodeKey(e: BaseItem, settings: EditionSettings = {}): string 
 }
 
 function keyOf(e: BaseItem): string | null {
+  // Shares a number with an episode without being it: only the same file elsewhere is a copy of it.
+  if (isApart(e)) return `file:${(pathOf(e) ?? e.Id).split(/[\\/]/).slice(-2).join("/").toLowerCase()}`;
   // A folder that isn't an edition: its episodes are never anything's copies.
   const apart = e.SeparateFolder ? `:${folderOf(pathOf(e))}` : "";
   if (e.IndexNumber !== undefined) return `${e.ParentIndexNumber ?? ""}:${e.IndexNumber}:${e.IndexNumberEnd ?? ""}${apart}`;
@@ -209,7 +193,12 @@ function keyOf(e: BaseItem): string | null {
  * title and the story from another copy when it has none of its own. A borrowed title is
  * marked `BorrowedName`, so it can be saved to the copy kept. An episode whose folder
  * names its season ("Part 2") is numbered and placed as that season's (`SeasonFromFolder`),
- * and `settings`, your corrections, can add and remove editions.
+ * and `settings`, your corrections, can add and remove editions. Files that share an
+ * episode's number but not its length aren't copies (see sameEpisode.ts): clips go along
+ * with it in `Clips`, and films and the like are episodes of their own (`SeparateFile`), as
+ * are another season's or a sister show's that only share the numbers (`OtherSeries`, see
+ * otherSeries.ts).
+ * Episodes Jellyfin never numbered are put in order by the numbers in their file names.
  */
 export function mergeDuplicateEpisodes(
   listed: BaseItem[],
@@ -217,14 +206,27 @@ export function mergeDuplicateEpisodes(
   chosen: string | null = null,
   settings: EditionSettings = {},
 ): BaseItem[] {
-  const episodes = placeBySeason(listed.map((e) => prepared(e, settings)));
+  const sorted = sortByLength(
+    withOwnNumbers(withMisreadNumbers(listed)).map((e) => prepared(e, settings)),
+    keyOf,
+    (e) => inLibrary(e, roots) !== false,
+  );
+  const episodes = placeBySeason(withOtherSeries(sorted.episodes, withNumber, Object.keys(settings.added ?? {})));
   const groups = new Map<string, BaseItem[]>();
   for (const e of episodes) {
     const key = keyOf(e);
     if (key) groups.set(key, [...(groups.get(key) ?? []), e]);
   }
-  const edition = pickEdition([...groups.values()], roots, chosen);
+  const edition = pickEdition(
+    [...groups.values()].filter((group) => !isApart(group[0])),
+    roots,
+    chosen,
+  );
   const pick = (group: BaseItem[]) => group.reduce((a, b) => (score(b, roots, edition) > score(a, roots, edition) ? b : a));
+  const clipsOf = (group: BaseItem[]) => {
+    const clips = group.flatMap((x) => sorted.clips.get(x.Id) ?? []);
+    return clips.length ? { Clips: clips } : null;
+  };
   const out: BaseItem[] = [];
   for (const e of episodes) {
     const key = keyOf(e);
@@ -232,7 +234,7 @@ export function mergeDuplicateEpisodes(
     // Nothing of it in the library's folders: a leftover with no file to show or play.
     if (group.every((x) => inLibrary(x, roots) === false)) continue;
     if (group.length === 1) {
-      out.push(withNumber(e));
+      out.push({ ...withNumber(e), ...clipsOf(group) });
       continue;
     }
     // The row goes where the copy shown is (an unnumbered leftover sorts first in Jellyfin's list).
@@ -260,13 +262,20 @@ export function mergeDuplicateEpisodes(
       Copies: others.length
         ? others.map((x) => ({ Id: x.Id, Path: x.MediaSources?.[0]?.Path, SeasonId: x.SeasonId, MediaSources: x.MediaSources }))
         : undefined,
+      ...clipsOf(group),
     });
   }
-  return out;
+  return inOrder(withNumbersFromNames(out));
 }
 
-/** Every library item behind an episode row: the one shown and its hidden copies. */
-export const copyIds = (e: Pick<BaseItem, "Id" | "Copies">) => [e.Id, ...(e.Copies?.map((c) => c.Id) ?? [])];
+/**
+ * Every library item behind an episode row: the one shown, its hidden copies, and clips
+ * that took its number (Jellyfin counts those as episodes too, so they're marked along).
+ */
+export const copyIds = (e: Pick<BaseItem, "Id" | "Copies" | "Clips">) => [e.Id, ...(e.Copies?.map((c) => c.Id) ?? []), ...(e.Clips?.map((c) => c.Id) ?? [])];
+
+/** The row of a merged list that a library item is behind, itself or as a copy or a clip. */
+export const rowOf = (merged: BaseItem[], id: string): BaseItem | undefined => merged.find((e) => copyIds(e).includes(id));
 
 // ---- shows with copies -----------------------------------------------------------------
 // Jellyfin's counts (the unwatched number on a show's poster) include every copy. Shows
@@ -289,7 +298,7 @@ function shows(): Set<string> {
 
 /** Notes whether a show's episodes (all of them, or one season's) included copies. */
 export function noteCopies(seriesId: string, merged: BaseItem[], wholeShow: boolean) {
-  const has = merged.some((e) => e.Copies?.length);
+  const has = merged.some((e) => e.Copies?.length || e.Clips?.length);
   const set = shows();
   // A single season without copies says nothing about the others.
   if (has === set.has(seriesId) || (!has && !wholeShow)) return;
@@ -323,13 +332,6 @@ export const unwatchedCount = (merged: BaseItem[]) => merged.filter((e) => e.Loc
 // else the sharpest. A season folder holding nothing but another edition's copies isn't a
 // season of its own, so the show page leaves it out.
 
-/** The folder a file is in, as compared and remembered ("d:/shows/x/season 1"); null when unknown. */
-export function folderOf(path: string | undefined): string | null {
-  const p = path?.replace(/\\/g, "/");
-  const i = p?.lastIndexOf("/") ?? -1;
-  return p && i > 0 ? p.slice(0, i).toLowerCase() : null;
-}
-
 /** A copy's picture height, reading a wide film by its width (1920×800 counts as 1080). */
 function linesOf(e: Pick<BaseItem, "MediaSources" | "MediaStreams">): number {
   const v = (e.MediaSources?.[0]?.MediaStreams ?? e.MediaStreams)?.find((s) => s.Type === "Video");
@@ -357,12 +359,6 @@ function pickEdition(groups: BaseItem[][], roots: readonly string[] | null, chos
 }
 
 const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|s)[\s._-]*\d+$|^specials?$/i;
-
-/** The release group in a file name's leading brackets ("[Group]Show_-_01" → "Group"). */
-export function releaseGroup(path: string | undefined): string | undefined {
-  const file = path?.split(/[\\/]/).pop() ?? "";
-  return /^\[([^\]]+)\]/.exec(file)?.[1].trim() || undefined;
-}
 
 /**
  * What to call an edition: its folder's name ("Original"), or for a plain season folder
@@ -412,7 +408,7 @@ export function editionsOf(merged: BaseItem[], roots: readonly string[] | null =
     found.set(folder, e);
   };
   for (const row of merged) {
-    if (!row.Copies?.length) continue;
+    if (!row.Copies?.length || isApart(row)) continue;
     add(row, true);
     for (const c of row.Copies) add(c, false);
   }
@@ -465,7 +461,8 @@ export function copyOnlySeasons(merged: BaseItem[]): Set<string> {
   const own = new Set<string>();
   for (const row of merged) {
     if (row.Copies?.length) {
-      if (row.SeasonId) copied.add(row.SeasonId);
+      // A film or OVA kept in two libraries: one of its two seasons stays.
+      if (row.SeasonId) (isApart(row) ? own : copied).add(row.SeasonId);
       for (const c of row.Copies) if (c.SeasonId) copied.add(c.SeasonId);
     } else if (row.SeasonId) own.add(row.SeasonId);
   }

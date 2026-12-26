@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
+import { genrePath, mergeGenres, type MergedGenre } from "@/api/genres";
 import { getGenres, getItems } from "@/api/jellyfin";
 import { backdropImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
 import { Artwork } from "@/components/Artwork";
 import { Row } from "@/components/Row";
 
-function GenreTile({ genre }: { genre: BaseItem }) {
+function GenreTile({ genre }: { genre: MergedGenre<BaseItem> }) {
   // One representative backdrop per genre, picked at random and cached.
   const sample = useQuery({
     queryKey: ["genre-sample", genre.Id],
@@ -26,7 +27,7 @@ function GenreTile({ genre }: { genre: BaseItem }) {
   const image = sample.data ? backdropImage(sample.data, 640) : null;
   return (
     <div className="card card--landscape genre-tile">
-      <Link to={`/genre/${genre.Id}`} className="card__link">
+      <Link to={genrePath(genre)} className="card__link">
         <div className="card__media">
           <Artwork image={image} alt="" />
           <div className="genre-tile__shade" />
@@ -48,7 +49,7 @@ export function GenreRow({ preferred, counts }: { preferred: string[]; counts?: 
   // The user's own leading genres come first, then the library's biggest.
   const ordered = useMemo(() => {
     const count = (name: string) => counts?.get(name) ?? 0;
-    const list = (genres.data ?? []).filter((g) => /^\p{Lu}/u.test(g.Name) && (!counts || count(g.Name) >= 3));
+    const list = mergeGenres((genres.data ?? []).filter((g) => /^\p{Lu}/u.test(g.Name) && (!counts || count(g.Name) >= 3)));
     const rank = new Map(preferred.map((g, i) => [g, i]));
     return [...list]
       .sort((a, b) => (rank.get(a.Name) ?? 999) - (rank.get(b.Name) ?? 999) || count(b.Name) - count(a.Name) || a.Name.localeCompare(b.Name))

@@ -1,0 +1,90 @@
+/* Settings → Home: the rows, to switch off and put in order. */
+.home-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-rows__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 58px;
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--line-1);
+  background: var(--bg-2);
+}
+.home-rows__row:first-child {
+  border-top: 0;
+}
+.home-rows__row.is-hidden .setting__text {
+  opacity: 0.6;
+}
+.home-rows__row.is-dragged {
+  position: relative;
+  z-index: 1;
+  margin: 0 calc(var(--sp-3) * -1);
+  padding-left: var(--sp-3);
+  padding-right: var(--sp-3);
+  border-radius: var(--radius);
+  border-color: transparent;
+  background: var(--bg-3);
+  box-shadow: var(--shadow-2);
+}
+.home-rows__row.is-dragged + .home-rows__row {
+  border-color: transparent;
+}
+.home-rows__grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 44px;
+  margin-left: -8px;
+  color: var(--text-3);
+  cursor: grab;
+  /* A finger on the grip moves the row, not the page. */
+  touch-action: none;
+}
+.home-rows__grip:hover {
+  color: var(--text-1);
+}
+.is-dragged .home-rows__grip {
+  color: var(--text-1);
+  cursor: grabbing;
+}
+/* A remote can't drag. */
+html[data-platform="tv"] .home-rows__grip {
+  display: none;
+}
+.home-rows__controls {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.home-rows__controls .switch {
+  margin-left: var(--sp-2);
+}
+
+/* At the end of Home: where its rows are arranged. */
+.home__edit {
+  display: flex;
+  justify-content: center;
+  padding: var(--sp-12) var(--gutter) 0;
+}
+.home__edit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.home__edit a:hover,
+.home__edit a:focus-visible {
+  color: var(--text-1);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems, getUpcoming } from "@/api/jellyfin";
-import { airDateLabel, episodeCode, joinDots } from "@/api/format";
+import { airDateLabel, episodeCode } from "@/api/format";
 import type { BaseItem } from "@/api/types";
 import type { UpcomingEntry } from "./logic";
 import { useUpcomingEntries } from "./store";
@@ -9,7 +9,10 @@ import { useUpcomingEntries } from "./store";
 export interface ComingUpCard {
   key: string;
   item: BaseItem;
-  subtitle: string;
+  /** The day it airs ("Tomorrow", "Friday", "12 Jan"), or "Announced" when there is no date yet. */
+  when: string;
+  /** Which episode or season. */
+  what: string;
   /** From TVmaze (a series card) rather than an episode Jellyfin already lists. */
   external: boolean;
 }
@@ -18,11 +21,11 @@ const MAX_CARDS = 24;
 /** How far back to look for episodes that already arrived in the library. */
 const OWNED_LOOKBACK_DAYS = 7;
 
-function tvmazeSubtitle(e: UpcomingEntry): string {
-  const when = e.date ? airDateLabel(e.date) : "";
-  if (e.kind === "season") return `Season ${e.season} announced`;
-  if (e.kind === "premiere") return joinDots([when, `Season ${e.season} premiere`]);
-  return joinDots([when, `S${e.season}${e.episode !== undefined ? ` · E${e.episode}` : ""}`]);
+function fromTvmaze(e: UpcomingEntry): Pick<ComingUpCard, "when" | "what"> {
+  const when = e.date ? airDateLabel(e.date) : "Announced";
+  if (e.kind === "season") return { when, what: `Season ${e.season}` };
+  if (e.kind === "premiere") return { when, what: `Season ${e.season} premiere` };
+  return { when, what: `S${e.season}${e.episode !== undefined ? ` · E${e.episode}` : ""}` };
 }
 
 const startOfToday = () => {
@@ -106,7 +109,7 @@ export function useComingUp() {
       seen.add(key);
       dated.push({
         at: Date.parse(item.PremiereDate!),
-        card: { key: item.Id, item, subtitle: joinDots([airDateLabel(item.PremiereDate), episodeCode(item)]), external: false },
+        card: { key: item.Id, item, when: airDateLabel(item.PremiereDate), what: episodeCode(item), external: false },
       });
     }
     const byId = new Map((series.data ?? []).map((s) => [s.Id, s]));
@@ -114,7 +117,7 @@ export function useComingUp() {
       const item = byId.get(e.seriesId);
       if (!item || seen.has(e.seriesId)) continue;
       seen.add(e.seriesId);
-      const card = { key: `tvmaze-${e.seriesId}`, item, subtitle: tvmazeSubtitle(e), external: true };
+      const card = { key: `tvmaze-${e.seriesId}`, item, ...fromTvmaze(e), external: true };
       if (e.date) dated.push({ at: Date.parse(e.date), card });
       else undated.push(card);
     }

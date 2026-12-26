@@ -1,6 +1,7 @@
 // A small per-user map kept in localStorage for speed and mirrored to one field of the
 // user's Jellyfin DisplayPreferences, so it follows them to every device. Entries from
-// other devices are merged in once per session; local entries win.
+// other devices are merged in once per session; local entries win, unless entries say when
+// they were made, in which case the newest does.
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useAuth } from "@/auth/AuthProvider";
@@ -22,7 +23,14 @@ export interface SyncedMap<T> {
   use(): Record<string, T>;
 }
 
-export function createSyncedMap<T>(opts: { prefsId: string; field: string; storageKey: string; max?: number }): SyncedMap<T> {
+export function createSyncedMap<T>(opts: {
+  prefsId: string;
+  field: string;
+  storageKey: string;
+  max?: number;
+  /** When a value was set. For a map whose keys stay the same, so another device's newer change is taken. */
+  stamp?: (value: T) => number;
+}): SyncedMap<T> {
   const key = (userId: string) => `${opts.storageKey}.${userId}`;
   const path = `/DisplayPreferences/${opts.prefsId}`;
   const listeners = new Set<() => void>();
@@ -89,7 +97,14 @@ export function createSyncedMap<T>(opts: { prefsId: string; field: string; stora
       const remote = JSON.parse(prefs?.CustomPrefs?.[opts.field] || "{}") as Record<string, T>;
       const local = read(userId);
       const merged = { ...remote, ...local };
-      if (Object.keys(merged).length !== Object.keys(local).length) write(userId, merged, false);
+      let newer = false;
+      if (opts.stamp)
+        for (const k of Object.keys(remote))
+          if (k in local && opts.stamp(remote[k]) > opts.stamp(local[k])) {
+            merged[k] = remote[k];
+            newer = true;
+          }
+      if (newer || Object.keys(merged).length !== Object.keys(local).length) write(userId, merged, false);
     } catch {
       pulled.delete(userId);
     }

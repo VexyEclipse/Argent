@@ -3,6 +3,8 @@
 
 const VOLUME_KEY = "argent.volume";
 const QUALITY_KEY = "argent.maxBitrate";
+const RATE_KEY = "argent.rate";
+const SUBTITLE_STYLE_KEY = "argent.subtitleStyle";
 const CHAIN_KEY = "argent.autoplayChain";
 const VERSIONS_KEY = "argent.versions";
 const ENGINE_KEY = "argent.playerEngine";
@@ -28,6 +30,36 @@ function writeValue(storage: Storage, key: string, value: string) {
 
 export const readVolume = () => readNumber(localStorage, VOLUME_KEY, 1);
 export const saveVolume = (v: number) => writeValue(localStorage, VOLUME_KEY, String(v));
+/** The speed last chosen, so the next episode (and the next evening) keeps it. */
+export const readRate = () => {
+  const rate = readNumber(localStorage, RATE_KEY, 1);
+  return rate >= 0.25 && rate <= 4 ? rate : 1;
+};
+export const saveRate = (rate: number) => writeValue(localStorage, RATE_KEY, String(rate));
+
+/** How this page's player draws text subtitles (this device). */
+export interface SubtitleStyle {
+  /** Times the usual size. */
+  size: number;
+  back: "box" | "outline" | "shadow";
+  colour: "white" | "yellow";
+}
+
+export function readSubtitleStyle(): SubtitleStyle {
+  let v: Partial<SubtitleStyle> = {};
+  try {
+    v = JSON.parse(localStorage.getItem(SUBTITLE_STYLE_KEY) || "{}") ?? {};
+  } catch {
+    /* the usual look */
+  }
+  return {
+    size: typeof v.size === "number" && v.size >= 0.5 && v.size <= 3 ? v.size : 1,
+    back: v.back === "outline" || v.back === "shadow" ? v.back : "box",
+    colour: v.colour === "yellow" ? "yellow" : "white",
+  };
+}
+export const saveSubtitleStyle = (style: SubtitleStyle) => writeValue(localStorage, SUBTITLE_STYLE_KEY, JSON.stringify(style));
+
 export const readQuality = (fallback: number) => readNumber(localStorage, QUALITY_KEY, fallback);
 export const saveQuality = (bitrate: number) => writeValue(localStorage, QUALITY_KEY, String(bitrate));
 

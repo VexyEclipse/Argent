@@ -1,11 +1,15 @@
 import { CARD_FIELDS, client, getEpisodes, getItemFull, getItems, getNextUp, getPlaybackInfo } from "@/api/jellyfin";
-import { editionName, folderOf } from "@/api/duplicates";
+import { editionName, folderOf, hasCopies, rowOf } from "@/api/duplicates";
 import { editionSettingsOf } from "@/api/editionSettings";
+import { trackTitle } from "@/api/format";
 import type { BaseItem, MediaSource, MediaStream } from "@/api/types";
+import { getPlaylistItems } from "@/api/playlists";
 import { logEvent } from "@/features/diagnostics/log";
+import { playlistTarget } from "@/features/playlists/logic";
 import { skipFiller } from "@/features/filler/store";
 import { isAssCodec } from "./assRenderer";
 import { buildDeviceProfile, capabilities, codecProbe } from "./deviceProfile";
+import { pickSeriesTarget, rowsAround } from "./seriesTarget";
 import { asVtt, builtTracks, clientDelivered, deliveryOf, fontAttachments, pickSource, serverWork, type PlayMethod } from "./streamPlan";
 
 export type { PlayMethod };
@@ -54,12 +58,8 @@ export interface StreamInfo {
 }
 
 /**
- * Resolve what to actually play: a series plays its next-up episode, a season its
- * first unwatched episode, a collection its first unwatched title.
- */
-/**
- * What "Play" means for a series: the episode left part-way, else Next Up, else the
- * first episode (a finished series starts over).
+ * What "Play" means for a series: the episode left part-way, else the one that comes
+ * next (see pickSeriesTarget).
  */
 export async function seriesPlayTarget(seriesId: string): Promise<BaseItem | null> {
   const [resumable, next] = await Promise.all([
@@ -75,9 +75,15 @@ export async function seriesPlayTarget(seriesId: string): Promise<BaseItem | nul
     }),
     getNextUp({ seriesId, limit: 1 }),
   ]);
-  if (resumable.Items[0]) return resumable.Items[0];
+  const left = resumable.Items[0];
+  // A show with copies: what was left part-way may be a clip that took an episode's number.
+  if (left && !hasCopies(seriesId)) return left;
   const eps = (await getEpisodes(seriesId)).Items.filter((e) => e.LocationType !== "Virtual");
-  const first = next.Items[0] ?? eps.find((e) => (e.ParentIndexNumber ?? 0) > 0) ?? eps[0] ?? null;
+  if (left) {
+    const row = rowOf(eps, left.Id);
+    if (!row?.Clips?.some((c) => c.Id === left.Id)) return row ?? left;
+  }
+  const first = pickSeriesTarget(eps, next.Items[0]);
   if (!first) return null;
   // "Skip filler": start from the next episode that isn't filler.
   const from = eps.findIndex((e) => e.Id === first.Id);
@@ -85,13 +91,19 @@ export async function seriesPlayTarget(seriesId: string): Promise<BaseItem | nul
   return (await skipFiller(seriesId, eps.slice(from))) ?? first;
 }
 
-export async function resolvePlayable(id: string): Promise<BaseItem> {
+/**
+ * Resolve what to actually play: a series plays its next-up episode, a season its
+ * first unwatched episode, a collection its first unwatched title. `exact` plays the file
+ * itself (a clip from the Extras row), not the episode whose number it has.
+ */
+export async function resolvePlayable(id: string, exact = false): Promise<BaseItem> {
   const item = await getItemFull(id);
+  if (exact) return item;
   // A hidden duplicate (Next Up can offer one): play the copy shown in the episode list,
   // that is, of the show's chosen edition. The others come along for the version menu.
   if (item.Type === "Episode" && item.SeriesId) {
     const list = (await getEpisodes(item.SeriesId, item.SeasonId).catch(() => ({ Items: [] as BaseItem[] }))).Items;
-    const shown = list.find((e) => e.Id === item.Id || e.Copies?.some((c) => c.Id === item.Id));
+    const shown = rowOf(list, item.Id);
     if (shown && shown.Id !== item.Id) {
       // The copy shown resumes wherever any copy was left.
       const full = await getItemFull(shown.Id);
@@ -106,13 +118,13 @@ export async function resolvePlayable(id: string): Promise<BaseItem> {
   if (item.Type === "Series") {
     const target = await seriesPlayTarget(id);
     if (!target) throw new Error("This series has no playable episodes.");
-    return getItemFull(target.Id);
+    return withRow(target);
   }
   if (item.Type === "Season") {
-    const eps = (await getEpisodes(item.SeriesId!, item.Id)).Items;
+    const eps = (await getEpisodes(item.SeriesId!, item.Id)).Items.filter((e) => e.LocationType !== "Virtual");
     const target = eps.find((e) => !e.UserData?.Played) ?? eps[0];
     if (!target) throw new Error("This season has no playable episodes.");
-    return getItemFull(target.Id);
+    return withRow(target);
   }
   if (item.Type === "BoxSet") {
     const children = (await getItems({ parentId: item.Id, sortBy: ["PremiereDate", "SortName"], sortOrder: "Ascending" })).Items;
@@ -120,7 +132,19 @@ export async function resolvePlayable(id: string): Promise<BaseItem> {
     if (!target) throw new Error("This collection is empty.");
     return resolvePlayable(target.Id);
   }
+  if (item.Type === "Playlist") {
+    const target = playlistTarget(await getPlaylistItems(item.Id));
+    if (!target) throw new Error("This playlist is empty.");
+    return resolvePlayable(target.item.Id);
+  }
   return item;
+}
+
+/** An episode's full details, numbered as its row in the merged list is, and with that row's copies (for the version menu). */
+async function withRow(row: BaseItem): Promise<BaseItem> {
+  const full = await getItemFull(row.Id);
+  const { ParentIndexNumber = full.ParentIndexNumber, IndexNumber = full.IndexNumber, Copies } = row;
+  return { ...full, ParentIndexNumber, IndexNumber, ...(Copies && { Copies }) };
 }
 
 function withAuth(path: string): string {
@@ -133,7 +157,7 @@ function withAuth(path: string): string {
 function textTracksOf(source: MediaSource): StreamInfo["textTracks"] {
   return source.MediaStreams.filter((s) => clientDelivered(s) && !isAssCodec(s.Codec)).map((s) => ({
     index: s.Index,
-    label: s.DisplayTitle || s.Language || `Subtitle ${s.Index}`,
+    label: trackTitle(s),
     language: s.Language,
     url: withAuth(asVtt(s.DeliveryUrl!)),
   }));
@@ -276,9 +300,11 @@ export function needsHlsJs(): boolean {
 export async function episodeNeighbours(item: BaseItem): Promise<{ prev: BaseItem | null; next: BaseItem | null }> {
   if (item.Type !== "Episode" || !item.SeriesId) return { prev: null, next: null };
   const list = (await getEpisodes(item.SeriesId)).Items.filter((e) => e.LocationType !== "Virtual");
-  const i = list.findIndex((e) => e.Id === item.Id);
-  if (i < 0) return { prev: null, next: null };
+  // A season on its own can put another copy forward than the whole show does.
+  const row = rowOf(list, item.Id);
+  if (!row) return { prev: null, next: null };
+  const { before, after } = rowsAround(list, row);
   // With "Skip filler" on, both directions pass over filler episodes.
-  const [prev, next] = await Promise.all([skipFiller(item.SeriesId, list.slice(0, i).reverse()), skipFiller(item.SeriesId, list.slice(i + 1))]);
+  const [prev, next] = await Promise.all([skipFiller(item.SeriesId, before), skipFiller(item.SeriesId, after)]);
   return { prev, next };
 }

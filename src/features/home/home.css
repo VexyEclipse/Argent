@@ -46,6 +46,176 @@ html[data-platform="mobile"] .mediabar + .home__rows {
   color: var(--text-3);
 }
 
+/* "Because you watched": the title it's about leads the row at the posters' height. */
+.lead-card {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: calc(var(--poster-w) * 2.1);
+  height: calc(var(--poster-w) / (var(--poster-ratio)));
+  border-radius: var(--radius);
+  overflow: hidden;
+  scroll-snap-align: start;
+  background: var(--bg-2);
+}
+.lead-card .artwork {
+  position: absolute;
+  inset: 0;
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+.lead-card:hover .artwork {
+  transform: scale(1.03);
+}
+.lead-card__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(9 9 10 / 0.94) 0%, rgb(9 9 10 / 0.78) 30%, rgb(9 9 10 / 0.12) 68%);
+}
+.lead-card__text {
+  position: absolute;
+  inset: auto var(--sp-5) var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lead-card__why {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.lead-card__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, calc(var(--poster-w) * 0.13), 1.9rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* Coming Up: when it airs is what you look for, so it leads, with a small poster beside it. */
+.row--dated .card {
+  width: clamp(268px, 24vw, 340px);
+}
+.row--dated .card__link {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-4);
+}
+.row--dated .card__text {
+  padding: 0 44px 0 0;
+}
+.row--dated .card__caption {
+  order: -1;
+  margin: 0 0 6px;
+  overflow: visible;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: normal;
+}
+.row--dated .card__title {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.row--dated .card__overlay {
+  inset: 0;
+  aspect-ratio: auto;
+}
+.row--dated .card__play,
+.row--dated .card__watch {
+  display: none;
+}
+html .row--dated .card__remind,
+html[data-platform] .row--dated .card__remind {
+  top: 50%;
+  right: 0;
+  bottom: auto;
+  width: 36px;
+  height: 36px;
+  margin-top: -18px;
+  opacity: 1;
+}
+.row--dated .row__arrow {
+  bottom: 10px;
+}
+
+/* The three library shelves sit closer together than the rows picked for you. */
+.row--shelf .card--poster {
+  width: calc(var(--poster-w) * 0.86);
+}
+
+/* Collections: wide cards, smaller than Continue Watching's. */
+.row--compact {
+  --landscape-w: 300px;
+}
+html[data-platform="mobile"] .row--compact {
+  --landscape-w: 212px;
+}
+
+/* Discover: wide art with the name on it. */
+.row--wide {
+  --landscape-w: clamp(320px, 31vw, 520px);
+}
+html[data-platform="mobile"] .row--wide {
+  --landscape-w: 78vw;
+}
+/* A layer of its own, so the shade stays under the buttons. */
+.row--wide .card__link {
+  position: relative;
+  isolation: isolate;
+}
+.row--wide .card__media::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(0deg, rgb(9 9 10 / 0.9) 0%, rgb(9 9 10 / 0.62) 26%, transparent 60%);
+}
+.row--wide .card__text {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 0 64px var(--sp-4) var(--sp-5);
+  transition: transform var(--dur) var(--ease-out);
+  pointer-events: none;
+}
+.row--wide .card:hover .card__text {
+  transform: translateY(-4px);
+}
+.row--wide .card__title {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.row--wide .card__sub {
+  color: var(--text-2);
+}
+/* Play goes to the other side: the name has the left. */
+html .row--wide .card__overlay .card__play {
+  right: 12px;
+  left: auto;
+}
+html .row--wide .card__overlay .card__watch {
+  top: 12px;
+  bottom: auto;
+}
+/* TV: the usual growth would carry a card this wide over the next one. */
+html[data-platform="tv"] .row--wide .card__link:focus-visible .card__media {
+  transform: scale(1.02);
+}
+.row--wide .row__arrow {
+  bottom: 10px;
+}
+
 /* Genre tiles */
 .row--genres {
   --landscape-w: 260px;

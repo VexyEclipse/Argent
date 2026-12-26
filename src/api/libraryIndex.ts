@@ -3,6 +3,7 @@
 // to find a title despite a typo. No artwork or user data, so it stays small.
 
 import { useQuery } from "@tanstack/react-query";
+import { TICKS_PER_MINUTE } from "./format";
 import { getItems } from "./jellyfin";
 import { useLibraryGroups } from "./libraries";
 import type { BaseItem } from "./types";
@@ -14,6 +15,7 @@ export interface IndexEntry {
   original?: string;
   year?: number;
   ids: Record<string, string>;
+  minutes?: number;
   anime: boolean;
 }
 
@@ -45,6 +47,7 @@ export async function fetchLibraryIndex(animeLibraryIds: string[]): Promise<Inde
       original: i.OriginalTitle && i.OriginalTitle !== i.Name ? i.OriginalTitle : undefined,
       year: i.ProductionYear,
       ids: i.ProviderIds ?? {},
+      minutes: i.RunTimeTicks ? i.RunTimeTicks / TICKS_PER_MINUTE : undefined,
       anime: anime.has(i.Id),
     }));
 }

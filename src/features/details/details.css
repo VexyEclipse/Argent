@@ -39,9 +39,19 @@
   position: absolute;
   inset: 0;
   z-index: -1;
+  /* The page's own colour comes last over the art, so the hero runs into a tinted page without an edge. */
   background:
+    linear-gradient(0deg, var(--bg-0) 0%, transparent 30%),
     linear-gradient(90deg, rgb(9 9 10 / 0.95) 0%, rgb(9 9 10 / 0.78) 34%, rgb(9 9 10 / 0.2) 70%, rgb(9 9 10 / 0.05) 100%),
     linear-gradient(0deg, var(--bg-0) 0%, rgb(9 9 10 / 0.6) 22%, transparent 55%), linear-gradient(180deg, rgb(9 9 10 / 0.6) 0%, transparent 16%);
+}
+/* More of it under the text when the art there is bright (--bright, 0 to 1: components/artTone.ts). */
+.hero__shade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--bright, 0);
+  background: linear-gradient(0deg, var(--bg-0) 0%, transparent 30%), linear-gradient(90deg, rgb(9 9 10 / 0.72) 0%, rgb(9 9 10 / 0.68) 45%, transparent 82%);
 }
 .hero__inner {
   width: 100%;
@@ -107,12 +117,16 @@
   font-size: var(--fs-small);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  /* Each part brings the dot before it; the one that starts a line falls in this cut-off strip. */
+  --dot: 27px;
+  margin-left: calc(var(--dot) * -1);
+  clip-path: inset(-8px -8px -8px var(--dot));
 }
 .hero__meta-item {
   display: inline-flex;
   align-items: center;
 }
-.hero__meta-item + .hero__meta-item::before {
+.hero__meta-item::before {
   content: "";
   width: 3px;
   height: 3px;
@@ -147,11 +161,34 @@
   border-color: var(--line-2);
   color: var(--silver-300);
 }
-.hero__meta-item + .badge {
-  margin-left: 14px;
+/* The picture and sound tags wrap as one, and line up with the text when they do. */
+.hero__badges {
+  display: inline-flex;
+  gap: 8px;
+  padding-left: var(--dot);
+}
+.hero__badges .badge {
+  margin-left: 0;
 }
 .hero__genres {
+  display: flex;
+  flex-wrap: wrap;
   font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.hero__genres a {
+  padding: 2px 0;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.hero__genres a:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hero__genres a + a::before {
+  content: "·";
+  display: inline-block;
+  margin: 0 8px;
   color: var(--text-3);
 }
 .hero__tagline {
@@ -272,6 +309,13 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
   text-decoration-color: var(--silver-200);
 }
 
+/* The page takes a cast from its artwork: near-black still, and back to the usual black
+   further down. Everything that fades into the page (the hero's shade) follows it. */
+.details.is-tinted {
+  --bg-0: var(--art-tint);
+  min-height: 100vh;
+  background: linear-gradient(180deg, var(--art-tint) 0%, var(--art-tint) max(60%, 90vh), #09090a 100%);
+}
 .details__body {
   padding-bottom: calc(var(--sp-16) + var(--tabbar-h));
 }
@@ -319,16 +363,81 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
 .seasons__heading {
   margin-bottom: var(--sp-4);
 }
+.seasons__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+.seasons__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.seasons__strip {
+  position: relative;
+  margin-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--line-1);
+}
 .seasons__tabs {
+  --fade-start: 56px;
+  --fade-end: 56px;
+  position: relative;
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: var(--sp-4);
-  margin-bottom: var(--sp-2);
-  border-bottom: 1px solid var(--line-1);
+  /* Room for a focused tab's ring, which scrolling sideways would clip. */
+  margin: -4px;
+  padding: 4px 4px calc(var(--sp-4) + 4px);
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+/* An end that's in view doesn't fade. */
+.seasons__strip[data-start] .seasons__tabs {
+  --fade-start: 0px;
+}
+.seasons__strip[data-end] .seasons__tabs {
+  --fade-end: 0px;
+}
+.seasons__arrow {
+  position: absolute;
+  /* Level with the tabs, below the room for their focus ring. */
+  top: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--bg-3);
+  border: 1px solid var(--line-2);
+  color: var(--text-1);
+}
+.seasons__arrow:hover {
+  background: var(--bg-4);
+}
+.seasons__arrow--prev {
+  left: 0;
+}
+.seasons__arrow--next {
+  right: 0;
+}
+/* A finger or a remote moves the strip itself. */
+html:not([data-platform="desktop"]) .seasons__arrow {
+  display: none;
+}
+.seasons__placeholder {
+  display: block;
+  width: min(420px, 80%);
+  height: 36px;
+  margin: 0 0 var(--sp-4);
+  border-radius: var(--radius-pill);
 }
 .seasons__tab {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -361,6 +470,16 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
 .episodes.is-stale {
   opacity: 0.55;
   transition: opacity var(--dur) var(--ease-out);
+}
+/* Films, OVAs or a sister series kept in the season's folder: they follow it, under their own name. */
+.episodes__part {
+  padding: var(--sp-8) 0 var(--sp-3);
+}
+.episodes__part h3 {
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  text-wrap: balance;
 }
 .episode {
   display: grid;
@@ -533,6 +652,7 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
   max-width: 72ch;
 }
 .person-page__bio {
+  text-align: left;
   color: var(--text-2);
   line-height: 1.65;
   display: -webkit-box;
@@ -552,6 +672,10 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
 }
 
 /* ---------- Mobile ---------- */
+/* The text is under the art here, all but the title's top. */
+html[data-platform="mobile"] .hero__shade::before {
+  background: linear-gradient(0deg, var(--bg-0) 0%, transparent 45%), linear-gradient(0deg, rgb(9 9 10 / 0.6) 0%, rgb(9 9 10 / 0.5) 30%, transparent 62%);
+}
 html[data-platform="mobile"] .hero {
   min-height: 0;
   flex-direction: column;
@@ -597,22 +721,101 @@ html[data-platform="mobile"] .hero--bare .hero__shade {
   height: calc(var(--nav-h) + env(safe-area-inset-top) + 64px + var(--sp-4));
   min-height: 0;
 }
+/* Play across the width, then a grid of what you can mark it as, each with its name under
+   it: there's no tooltip to find out on a touch screen. */
+html[data-platform="mobile"] .hero__actions {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: var(--sp-3) 0;
+  width: 100%;
+}
 html[data-platform="mobile"] .hero__actions .btn--lg {
   height: 46px;
   padding: 0 18px;
 }
 html[data-platform="mobile"] .hero__actions .btn--primary {
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
+}
+html[data-platform="mobile"] .hero__actions .btn--secondary {
+  grid-column: span 5;
+  margin-right: var(--sp-2);
+}
+html[data-platform="mobile"] .hero__actions .btn--secondary + .btn--secondary {
+  margin: 0;
+}
+/* Only one of them: it takes the line. */
+html[data-platform="mobile"] .hero__actions .btn--primary + .btn--secondary:not(:has(+ .btn--secondary)) {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 html[data-platform="mobile"] .hero__actions .btn--icon.btn--lg {
+  position: relative;
+  grid-column: span 2;
+  justify-self: center;
   width: 46px;
   padding: 0;
+  margin-bottom: 26px;
+}
+/* Six of them: one line of six where the names fit, else two of three. Five and one looks
+   like a mistake. */
+html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon.btn--lg {
+  grid-column: span 4;
+}
+html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--secondary {
+  grid-column: span 6;
+}
+@media (min-width: 372px) {
+  html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon.btn--lg {
+    grid-column: span 2;
+  }
+  html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon::after {
+    font-size: 11px;
+  }
+}
+html[data-platform="mobile"] .hero__actions .btn--icon::after {
+  content: attr(data-label);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  translate: -50% 0;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+html[data-platform="mobile"] .hero__actions .btn--icon.is-active::after {
+  color: var(--text-1);
 }
 html[data-platform="mobile"] .episode {
   grid-template-columns: 132px 1fr;
   gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-2);
   margin: 0 calc(var(--sp-2) * -1);
+}
+/* The season's three actions share a line. */
+html[data-platform="mobile"] .seasons__actions {
+  flex-wrap: nowrap;
+  width: 100%;
+}
+html[data-platform="mobile"] .seasons__actions .chip {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding-inline: 10px;
+}
+/* Small to look at, big enough to tap. */
+html[data-platform="mobile"] .episode__watched,
+html[data-platform="mobile"] .episode__download .btn--icon {
+  position: relative;
+}
+html[data-platform="mobile"] .episode__watched::before,
+html[data-platform="mobile"] .episode__download .btn--icon::before {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
 }
 html[data-platform="mobile"] .episode__overview {
   grid-column: 1 / -1;
@@ -648,22 +851,6 @@ html[data-platform="tv"] .episode__thumb:focus-visible {
   gap: 2px;
   font-size: var(--fs-micro);
   font-weight: 600;
-}
-.seasons__rate {
-  margin-left: auto;
-  flex: none;
-  border: 1px dashed var(--line-3);
-}
-.seasons__action {
-  margin-left: auto;
-  flex: none;
-  border: 1px solid var(--line-2);
-}
-.seasons__action:disabled {
-  opacity: 0.6;
-}
-.seasons__action + .seasons__rate {
-  margin-left: 0;
 }
 .episode__offer {
   display: flex;
@@ -768,4 +955,97 @@ html[data-platform="tv"] .episode__thumb:focus-visible {
   margin: 0 0 var(--sp-3);
   color: var(--text-3);
   font-size: var(--fs-small);
+}
+
+/* ---- go to an episode ---- */
+.jump {
+  position: relative;
+  flex: 0 1 220px;
+  margin-left: auto;
+}
+.jump form {
+  position: relative;
+}
+.jump form svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.jump__input {
+  height: 36px;
+  padding-left: 34px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-small);
+}
+.jump__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  width: max(100%, 320px);
+  max-width: calc(100vw - var(--gutter) * 2);
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-3);
+}
+.jump__match {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.jump__match:hover,
+.jump__match:focus-visible {
+  background: rgb(255 255 255 / 0.08);
+}
+.jump__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.jump__where {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.jump__status {
+  padding: 8px 10px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.jump__status:empty {
+  display: none;
+}
+/* On a phone, a line of its own above the season's actions; 16px keeps iOS from zooming in. */
+html[data-platform="mobile"] .jump {
+  flex: 1 1 60%;
+}
+html[data-platform="mobile"] .jump__input {
+  height: 44px;
+  font-size: 16px;
+}
+html[data-platform="mobile"] .jump__panel {
+  left: auto;
+}
+/* The episode you asked for, lit for a moment. */
+.episode.is-found {
+  animation: episode-found 1.8s var(--ease-out);
+}
+@keyframes episode-found {
+  0%,
+  45% {
+    background: rgb(255 255 255 / 0.12);
+  }
 }

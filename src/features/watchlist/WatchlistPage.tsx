@@ -4,6 +4,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
 import { CardSkeleton, MediaCard } from "@/components/MediaCard";
 import { EmptyState, ErrorState } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import { removeFromWatchlist } from "./store";
 import { isFinished, useWatchlistItems } from "./useWatchlistItems";
 import "./watchlist.css";
@@ -17,6 +18,7 @@ const FILTERS: [Filter, string][] = [
 ];
 
 export default function WatchlistPage() {
+  usePageTitle("Watchlist");
   const { user } = useAuth();
   const items = useWatchlistItems();
   const [filter, setFilter] = useState<Filter>("all");

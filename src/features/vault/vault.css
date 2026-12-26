@@ -1,4 +1,23 @@
-/* ---------- Settings → Vault ---------- */
+/* ---------- The Vault ---------- */
+.vault-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+.vault-page__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.vault-page__desc {
+  max-width: 72ch;
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+}
+.vault-page > .panel {
+  scroll-margin-top: calc(var(--nav-h) + env(safe-area-inset-top) + var(--sp-6));
+}
 
 .vault {
   --vault-warn: #d8c49e; /* muted parchment: incomplete, never loud */

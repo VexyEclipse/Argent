@@ -15,6 +15,8 @@ interface AndroidBridge {
   control?(command: string): void;
   /** Downloads an APK and asks Android to install it; progress through "argent-native" events. */
   installUpdate?(url: string, version: string): void;
+  /** Asks Jellyseerr, which a page can't call itself; answers with a "seerrReply" event. */
+  seerr?(requestId: string, request: string): void;
   /** Posts a system notification (JSON AppNotification); a click comes back as an "open" event. */
   notify?(notification: string): void;
   /** Asks for the notification permission (Android 13+). */

@@ -8,8 +8,8 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { showToast } from "@/components/Toast";
 import { openDialog } from "@/features/manage/store";
-import { SettingsSection } from "@/features/profile/SettingsLayout";
 import { download } from "@/features/ratings/transfer";
+import { usePageTitle } from "@/platform/pageTitle";
 import { usePlatform } from "@/platform/platform";
 import { useKeptPoster } from "./artwork";
 import { LibraryAccess } from "./LibraryAccess";
@@ -30,6 +30,7 @@ import {
 import { checkVault, forgetInVault, hideInVault, importVaultFile, markVisited, useCheckStatus, useVault, useVaultMeta } from "./store";
 import { UserAvatar, useServerUsers } from "./VisibilityDialog";
 import { scrollBehavior } from "@/platform/motion";
+import "@/features/profile/profile.css";
 import "./vault.css";
 
 const PAGE = 24;
@@ -153,7 +154,12 @@ const VaultCard = memo(function VaultCard({ row, userId, admin, users, isNew, sh
           </span>
           <span className="vcard__progress-text">{progressText}</span>
         </div>
-        {status === "missing" && show && e.last && <p className="vcard__last">Left off at {e.last.code}{e.last.name ? ` · ${e.last.name}` : ""}</p>}
+        {status === "missing" && show && e.last && (
+          <p className="vcard__last">
+            Left off at {e.last.code}
+            {e.last.name ? ` · ${e.last.name}` : ""}
+          </p>
+        )}
         <div className="vcard__tags">
           {status === "library" && <span className="vpill vpill--library">In library</span>}
           {status === "missing" && <span className="vpill vpill--missing">Missing since {shortDate(e.missing!)}</span>}
@@ -168,9 +174,17 @@ const VaultCard = memo(function VaultCard({ row, userId, admin, users, isNew, sh
             </span>
           ) : null}
           {restricted && (
-            <button className="vpill vpill--lock" onClick={visibility} title={hiddenFrom.length ? `Hidden from ${hiddenFrom.map((u) => u.Name).join(", ")}` : undefined}>
+            <button
+              className="vpill vpill--lock"
+              onClick={visibility}
+              title={hiddenFrom.length ? `Hidden from ${hiddenFrom.map((u) => u.Name).join(", ")}` : undefined}
+            >
               <Icon name="lock" size={12} />
-              {e.owner ? (ownerIsMe ? "Only you" : `Only ${users.get(e.owner)?.Name ?? "its owner"}`) : `Hidden from ${hiddenFrom.length || e.hiddenFrom?.length}`}
+              {e.owner
+                ? ownerIsMe
+                  ? "Only you"
+                  : `Only ${users.get(e.owner)?.Name ?? "its owner"}`
+                : `Hidden from ${hiddenFrom.length || e.hiddenFrom?.length}`}
               {!e.owner && hiddenFrom.length > 0 && (
                 <span className="vpill__faces">
                   {hiddenFrom.slice(0, 3).map((u) => (
@@ -232,7 +246,19 @@ const VaultCard = memo(function VaultCard({ row, userId, admin, users, isNew, sh
   );
 });
 
-function Stat({ value, label, tone, active, onClick }: { value: number; label: string; tone?: "missing" | "incomplete"; active?: boolean; onClick?: () => void }) {
+function Stat({
+  value,
+  label,
+  tone,
+  active,
+  onClick,
+}: {
+  value: number;
+  label: string;
+  tone?: "missing" | "incomplete";
+  active?: boolean;
+  onClick?: () => void;
+}) {
   const content = (
     <>
       <span className="vstat__value" title={value >= 10_000 ? value.toLocaleString() : undefined}>
@@ -258,8 +284,9 @@ const SORTS: [VaultSort, string][] = [
   ["size", "Largest"],
 ];
 
-/** Settings → Vault: every title you've had, what's gone, and (administrators) who can see what. */
-export function VaultSection() {
+/** The Vault: every title you've had, what's gone, and (administrators) who can see what. */
+export default function VaultPage() {
+  usePageTitle("Vault");
   const { user, isAdmin } = useAuth();
   const userId = user?.Id ?? "";
   const state = useVault();
@@ -345,20 +372,27 @@ export function VaultSection() {
   ];
 
   return (
-    <SettingsSection
-      id="vault"
-      icon="vault"
-      title="Vault"
-      bare
-      desc="Every show and film you've had in your library, kept on this device and your account. If a title disappears (a failed drive, a removed folder) it stays here, marked Missing, with your progress. A title leaves the Vault when you delete it in Argent or hide it here."
-    >
+    <div className="page vault-page">
+      <header className="vault-page__header">
+        <h1 className="page-title">Vault</h1>
+        <p className="vault-page__desc">
+          Every show and film you've had in your library, kept on this device and your account. If a title disappears (a failed drive, a removed folder) it
+          stays here, marked Missing, with your progress. A title leaves the Vault when you delete it in Argent or hide it here.
+        </p>
+      </header>
       <div className="panel vault" ref={sectionRef}>
         <div className="vault__top">
           <div className="vault__stats">
             <Stat value={stats.shows} label={stats.shows === 1 ? "Show" : "Shows"} />
             <Stat value={stats.movies} label={stats.movies === 1 ? "Movie" : "Movies"} />
             <Stat value={stats.episodes} label="Episodes" />
-            <Stat value={stats.missing} label="Missing" tone="missing" active={filter === "missing"} onClick={() => setFilter(filter === "missing" ? "all" : "missing")} />
+            <Stat
+              value={stats.missing}
+              label="Missing"
+              tone="missing"
+              active={filter === "missing"}
+              onClick={() => setFilter(filter === "missing" ? "all" : "missing")}
+            />
             <Stat
               value={stats.incomplete}
               label="Incomplete"
@@ -372,7 +406,14 @@ export function VaultSection() {
               {check.checking && <span className="vault__pulse" aria-hidden="true" />}
               {status}
             </span>
-            <Button variant="secondary" size="sm" icon="refresh" className={check.checking ? "is-spinning" : ""} disabled={check.checking || !userId} onClick={runCheck}>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="refresh"
+              className={check.checking ? "is-spinning" : ""}
+              disabled={check.checking || !userId}
+              onClick={runCheck}
+            >
               Check now
             </Button>
           </div>
@@ -396,7 +437,13 @@ export function VaultSection() {
               <div className="vault__filters" role="tablist" aria-label="Show">
                 {filters.map(([f, label, n]) =>
                   (f === "hidden" || f === "restricted") && !n && filter !== f ? null : (
-                    <button key={f} role="tab" aria-selected={filter === f} className={`chip vault__chip ${filter === f ? "is-active" : ""} ${f === "missing" && n ? "has-news" : ""}`} onClick={() => setFilter(f)}>
+                    <button
+                      key={f}
+                      role="tab"
+                      aria-selected={filter === f}
+                      className={`chip vault__chip ${filter === f ? "is-active" : ""} ${f === "missing" && n ? "has-news" : ""}`}
+                      onClick={() => setFilter(f)}
+                    >
                       {label}
                       <span className="vault__chip-count">{n}</span>
                     </button>
@@ -419,7 +466,14 @@ export function VaultSection() {
                 </div>
                 <label className="vault__search">
                   <Icon name="search" size={16} />
-                  <input className="input" type="search" placeholder="Search the Vault" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search the Vault" />
+                  <input
+                    className="input"
+                    type="search"
+                    placeholder="Search the Vault"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    aria-label="Search the Vault"
+                  />
                 </label>
                 <select className="select select--compact vault__sort" value={sort} onChange={(e) => setSort(e.target.value as VaultSort)} aria-label="Sort">
                   {SORTS.map(([v, l]) => (
@@ -498,7 +552,7 @@ export function VaultSection() {
               <Icon name="users" size={18} />
             </span>
             <div>
-              <h3 className="vault-admin__title">Who can see what</h3>
+              <h2 className="vault-admin__title">Who can see what</h2>
               <p className="vault-admin__desc">
                 For administrators. Set a title's audience from the lock on its card (or right-click any poster → Who can see this). Below, pick which libraries
                 each person can open. Both are saved in Jellyfin, so every app follows them.
@@ -520,6 +574,6 @@ export function VaultSection() {
           <LibraryAccess />
         </div>
       )}
-    </SettingsSection>
+    </div>
   );
 }

@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
+import { detailsPath, playPathOf } from "@/components/MediaCard";
+import { markFavourite, markWatched } from "@/features/details/watched";
 import { useQueryClient } from "@tanstack/react-query";
-import { getItemFull, setFavorite, setPlayed } from "@/api/jellyfin";
+import { copyIds } from "@/api/duplicates";
+import { getItemFull } from "@/api/jellyfin";
 import { landscapeImage, posterImage } from "@/api/images";
 import { cardSubtitle, progressOf } from "@/api/format";
 import { canIdentify, downloadUrl, streamUrl } from "@/api/manage";
@@ -24,19 +27,26 @@ interface Action {
 
 const FILE_TYPES = new Set(["Movie", "Episode", "Video", "MusicVideo", "Trailer"]);
 const PLAYLIST_TYPES = new Set(["Movie", "Episode", "Series", "Season", "Video", "MusicVideo", "BoxSet"]);
-const TYPE_LABEL: Record<string, string> = { Movie: "movie", Episode: "episode", Series: "series", Season: "season", BoxSet: "collection", Video: "video" };
+const TYPE_LABEL: Record<string, string> = {
+  Movie: "movie",
+  Episode: "episode",
+  Series: "series",
+  Season: "season",
+  BoxSet: "collection",
+  Playlist: "playlist",
+  Video: "video",
+};
 
 /**
- * Everything an administrator can do with one title, grouped as the menu shows it. On the
- * title's own page (`ownPage`) the watch group is left out: those are the buttons beside
+ * What you can do with one title, grouped as the menu shows it: watching it and keeping it
+ * for everyone, managing it for administrators. On the title's own page (`ownPage`) the watch group is left out: those are the buttons beside
  * the menu, and the menu is for what the page doesn't already offer.
  */
 function useActions(item: BaseItem, extras: MenuExtra[] = [], ownPage = false): Action[][] {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const watchlist = useWatchlist();
-  const refreshAll = () => qc.invalidateQueries();
   const isFile = FILE_TYPES.has(item.Type);
   const playable = item.LocationType !== "Virtual" && item.Type !== "Person" && item.Type !== "Genre";
   const progress = progressOf(item);
@@ -44,25 +54,32 @@ function useActions(item: BaseItem, extras: MenuExtra[] = [], ownPage = false): 
   const favourite = Boolean(item.UserData?.IsFavorite);
   const onList = Boolean(watchlist.items[item.Id]);
   const noun = TYPE_LABEL[item.Type] ?? "item";
+  // A collection or playlist is a list of titles, not a title itself.
+  const isList = item.Type === "BoxSet" || item.Type === "Playlist";
 
   const watch: Action[] = [];
   if (playable) {
-    watch.push({ id: "play", label: progress > 0 && progress < 98 ? "Resume" : "Play", icon: "play", run: () => navigate(`/play/${item.Id}`) });
+    watch.push({ id: "play", label: progress > 0 && progress < 98 ? "Resume" : "Play", icon: "play", run: () => navigate(playPathOf(item)) });
     if (progress > 0 && progress < 98) watch.push({ id: "restart", label: "Play from start", icon: "skipPrev", run: () => navigate(`/play/${item.Id}?start=0`) });
   }
-  if (item.Type !== "BoxSet" && playable)
+  if (!isList && playable)
     watch.push({
       id: "played",
       label: played ? "Mark unwatched" : "Mark watched",
       icon: played ? "eye" : "check",
-      run: () => setPlayed(item.Id, !played).then(refreshAll),
+      run: () => {
+        const folder = item.Type === "Series" || item.Type === "Season";
+        const what = item.Type === "Season" && item.SeriesName ? `${item.SeriesName}, ${item.Name}` : item.Name;
+        void markWatched(qc, { ids: copyIds(item), value: !played, folders: folder ? [item.Id] : [], what }).catch(() => {});
+      },
     });
-  watch.push({
-    id: "favourite",
-    label: favourite ? "Remove from favourites" : "Add to favourites",
-    icon: favourite ? "heartFilled" : "heart",
-    run: () => setFavorite(item.Id, !favourite).then(refreshAll),
-  });
+  if (item.Type !== "Season")
+    watch.push({
+      id: "favourite",
+      label: favourite ? "Remove from favourites" : "Add to favourites",
+      icon: favourite ? "heartFilled" : "heart",
+      run: () => void markFavourite(qc, item, !favourite).catch(() => {}),
+    });
   if (canWatchlist(item) && user)
     watch.push({
       id: "watchlist",
@@ -71,13 +88,19 @@ function useActions(item: BaseItem, extras: MenuExtra[] = [], ownPage = false): 
       run: () => (onList ? removeFromWatchlist(user.Id, item.Id) : addToWatchlist(user.Id, item)),
     });
 
+  if (!ownPage && item.Type !== "Season") watch.push({ id: "details", label: "Details", icon: "info", run: () => navigate(detailsPath(item)) });
+  const toPlaylist: Action[] = PLAYLIST_TYPES.has(item.Type)
+    ? [{ id: "playlist", label: "Add to playlist", icon: "list", run: () => openDialog("playlist", [item]) }]
+    : [];
+  if (!isAdmin) return [ownPage ? [] : watch, [...toPlaylist, ...extras]].filter((g) => g.length);
+
   const organise: Action[] = [{ id: "select", label: "Select", icon: "select", run: () => startSelection(item) }];
-  if (item.Type !== "BoxSet") organise.push({ id: "collection", label: "Add to collection", icon: "stack", run: () => openDialog("collection", [item]) });
-  if (PLAYLIST_TYPES.has(item.Type)) organise.push({ id: "playlist", label: "Add to playlist", icon: "list", run: () => openDialog("playlist", [item]) });
+  if (!isList) organise.push({ id: "collection", label: "Add to collection", icon: "stack", run: () => openDialog("collection", [item]) });
+  organise.push(...toPlaylist);
 
   const files: Action[] = [...extras];
   // The desktop app can show the title's file (or a show's folder) when the server is on the same computer.
-  if (desktop?.showInFolder && item.Type !== "BoxSet" && item.LocationType !== "Virtual")
+  if (desktop?.showInFolder && !isList && item.LocationType !== "Virtual")
     files.push({
       id: "explorer",
       label: "Show in File Explorer",
@@ -159,7 +182,7 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const thumb = item.Type === "Episode" ? landscapeImage(item, 160) : posterImage(item, 96);
-  const sub = [item.Type === "BoxSet" ? "Collection" : item.Type === "Series" ? "Series" : item.Type === "Episode" || item.Type === "Season" ? item.SeriesName : item.Type, cardSubtitle(item)]
+  const sub = [item.Type === "BoxSet" ? "Collection" : item.Type === "Episode" || item.Type === "Season" ? item.SeriesName : item.Type, cardSubtitle(item)]
     .filter(Boolean)
     .join(" · ");
 
@@ -180,7 +203,9 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
     if (!pos) return;
     // From a button (keyboard, remote): focus the first action. From a right-click: focus
     // the menu itself, so arrows work without an item looking pre-selected.
-    if (menu.fromButton) ref.current?.querySelector<HTMLButtonElement>(".cmenu__item")?.focus({ preventScroll: true });
+    // On a TV too, where there's no pointer to choose with.
+    if (menu.fromButton || document.documentElement.dataset.platform === "tv")
+      ref.current?.querySelector<HTMLButtonElement>(".cmenu__item")?.focus({ preventScroll: true });
     else ref.current?.focus({ preventScroll: true });
   }, [pos, menu.fromButton]);
 
@@ -197,13 +222,15 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
   useEffect(() => {
     const outside = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && closeMenu();
     const close = () => closeMenu();
+    // Its own scrolling (a long menu on a short screen) isn't the page moving away under it.
+    const scrolled = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target)) && closeMenu();
     document.addEventListener("pointerdown", outside, true);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", close);
     window.addEventListener("blur", close);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
     };
@@ -218,7 +245,8 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
     else if (e.key === "Home") focus(0);
     else if (e.key === "End") focus(items.length - 1);
     else if (e.key === "Escape" || e.key === "Tab" || e.key === "Backspace") closeMenu();
-    else return;
+    // OK is still held from opening the menu: that isn't choosing its first action.
+    else if (!(e.key === "Enter" && e.repeat)) return;
     e.preventDefault();
     e.stopPropagation();
   };

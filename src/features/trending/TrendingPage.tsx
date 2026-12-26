@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from "react-router";
 import { MediaCard, CardSkeleton } from "@/components/MediaCard";
 import { EmptyState } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import { ExternalCard } from "./ExternalCard";
 import { KIND_LABEL, TREND_KINDS, type TrendKind } from "./logic";
 import { KindTabs } from "./TopTenRow";
@@ -17,6 +18,7 @@ export default function TrendingPage() {
   const asked = params.get("kind") as TrendKind | null;
   const kind = asked && kinds.includes(asked) ? asked : kinds[0];
   const top = useTopTen(kind, 40);
+  usePageTitle(`Trending ${kind ? KIND_LABEL[kind] : ""}`.trim());
   const missingKey = !key && TREND_KINDS.some((k) => k !== "anime" && prefs[k]);
 
   return (

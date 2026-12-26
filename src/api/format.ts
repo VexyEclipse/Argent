@@ -107,6 +107,17 @@ export function seasonTotal(seasons: Pick<BaseItem, "IndexNumber" | "Name">[]): 
   return numbers.size;
 }
 
+/** What an encoder writes as a track's title when nobody named it. */
+const TRACK_JUNK =
+  /^(GPAC\b.*|(ISO|Core|Apple)\s+(Audio|Video|Media|Sound)\b.*(Handler|produced by.*)|L-SMASH\b.*Handler|Mainconcept\b.*|(Sound|Video|Subtitle|Text)Handler?)$/i;
+
+/** A video, audio or subtitle track by name ("English - AAC - Stereo"), without the encoder's filler. */
+export function trackTitle(s: { DisplayTitle?: string; Language?: string; Codec?: string; Index: number }): string {
+  const parts = (s.DisplayTitle ?? "").split(" - ").map((p) => p.trim());
+  const title = parts.filter((p) => p && !TRACK_JUNK.test(p)).join(" - ");
+  return title || [s.Language, s.Codec?.toUpperCase()].filter(Boolean).join(" · ") || `Track ${s.Index}`;
+}
+
 export function seasonCountLabel(count?: number): string {
   if (!count) return "";
   return count === 1 ? "1 Season" : `${count} Seasons`;
@@ -127,5 +138,7 @@ export function airDateLabel(iso: string | undefined, now = new Date()): string 
   if (days === 1) return "Tomorrow";
   if (days === -1) return "Yesterday";
   if (days > 1 && days < 7) return date.toLocaleDateString(undefined, { weekday: "long" });
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  // January seen from December needs no year; the same month a year on does.
+  const near = date.getFullYear() === now.getFullYear() || (days > 0 && days < 300);
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: near ? undefined : "numeric" });
 }

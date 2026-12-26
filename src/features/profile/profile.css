@@ -67,6 +67,37 @@
 .settings__side .profile__tabs {
   margin: 0;
 }
+.settings__search {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.settings__search svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.settings__search .input {
+  width: 100%;
+  height: 40px;
+  padding-left: 38px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-small);
+}
+.settings__found {
+  color: var(--text-2);
+}
+.settings__found:empty {
+  display: none;
+}
+/* Left out by the search, or by the section picked on a phone. */
+.settings-section[hidden],
+.settings__content [data-filtered] {
+  display: none;
+}
 .settings__nav {
   flex: 1;
   min-height: 0;
@@ -209,7 +240,8 @@
   padding: var(--sp-4) 0;
   border-top: 1px solid var(--line-1);
 }
-.settings-section__body > :first-child {
+.settings-section__body > :first-child,
+.settings-section__body > [data-filtered]:first-child + :not([data-filtered]) {
   border-top: 0;
 }
 .setting__text {
@@ -253,7 +285,7 @@
 }
 .setting__select {
   flex: none;
-  width: min(280px, 45%);
+  width: min(300px, 50%);
   height: 40px;
 }
 .setting--wrap {
@@ -324,8 +356,14 @@
   .settings-section__body {
     padding: var(--sp-1) var(--sp-4);
   }
+  /* The language and subtitle menus take a line of their own, so no choice is cut off. */
+  .setting:has(> .setting__select) {
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+  }
   .setting__select {
-    width: min(220px, 50%);
+    width: 100%;
+    height: 44px;
   }
 }
 .profile__about {
@@ -359,45 +397,72 @@
   justify-content: center;
   align-items: center;
 }
+/* One number to take in, and the rest beside it. */
 .mp-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-3);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: var(--sp-8) var(--sp-10);
+  padding: var(--sp-4) 0;
 }
-@media (max-width: 720px) {
-  .mp-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.mp-headline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.mp-headline__value {
+  font-family: var(--font-display);
+  font-size: clamp(4rem, 9.5vw, 8rem);
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+  /* A big first digit has room of its own to the left: line it up with the words. */
+  margin-left: -0.04em;
+}
+.mp-headline__label {
+  max-width: 26ch;
+  color: var(--text-2);
+}
+.mp-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--sp-6) var(--sp-5);
+  margin: 0;
 }
 .mp-stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--sp-4);
-  border-radius: var(--radius);
-  background: var(--bg-1);
-  border: 1px solid var(--line-1);
+  min-width: 0;
 }
 .mp-stat__label {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
+  font-size: var(--fs-small);
 }
 .mp-stat__value {
+  margin: 0;
   font-family: var(--font-display);
-  font-size: 1.9rem;
+  font-size: 1.6rem;
   font-weight: 600;
   line-height: 1.15;
-  background: var(--accent-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-variant-numeric: tabular-nums;
 }
 .mp-stat__sub {
-  font-size: var(--fs-micro);
+  margin: 0;
   color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+@media (max-width: 860px) {
+  .mp-stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-6);
+  }
+}
+@media (max-width: 720px) {
+  .mp-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .mp-panel__split {
   display: grid;

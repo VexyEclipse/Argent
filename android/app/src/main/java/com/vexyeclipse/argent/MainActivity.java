@@ -330,6 +330,12 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> Updater.install(MainActivity.this, url, version));
         }
 
+        /** Asks Jellyseerr (JSON: address, userId, method, path, body); answers with a "seerrReply" event. */
+        @JavascriptInterface
+        public void seerr(String requestId, String request) {
+            Seerr.call(MainActivity.this, requestId, request);
+        }
+
         /** Posts a notification (JSON: title, body, path, tag). Android 13+ shows it only once allowed. */
         @JavascriptInterface
         public void notify(String notification) {

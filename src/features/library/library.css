@@ -138,7 +138,7 @@ html[data-platform="mobile"] .filters__group {
 
 .browse__body.has-letters {
   display: grid;
-  grid-template-columns: 1fr 28px;
+  grid-template-columns: 1fr 36px;
   gap: var(--sp-4);
 }
 .browse__body.has-letters .letters {
@@ -154,18 +154,24 @@ html[data-platform="mobile"] .filters__group {
   gap: 1px;
 }
 .letters button {
-  width: 28px;
-  height: 20px;
+  width: 36px;
+  /* As tall as the window allows: 28 of them fit under the toolbar. */
+  height: clamp(20px, calc((100vh - var(--nav-h) - 104px) / 28), 28px);
   font-size: var(--fs-micro);
   font-weight: 600;
   color: var(--text-3);
   border-radius: 4px;
   transition: color var(--dur-fast) var(--ease-out);
 }
-.letters button:hover,
+.letters button:hover:enabled,
 .letters button.is-active {
   color: var(--text-1);
   background: rgb(255 255 255 / 0.06);
+}
+/* Nothing starts with it. */
+.letters button:disabled {
+  opacity: 0.32;
+  cursor: default;
 }
 .browse__results {
   min-width: 0;

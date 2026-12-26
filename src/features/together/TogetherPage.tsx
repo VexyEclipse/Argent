@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { client } from "@/api/jellyfin";
 import { landscapeImage } from "@/api/images";
-import { episodeCode, formatClock } from "@/api/format";
+import { episodeCode, formatClock, trackTitle } from "@/api/format";
 import { getControllableSessions, getSessionById, remoteCommand, remotePlaystate, syncPlay, type PlaystateCommand, type SessionInfo } from "@/api/sessions";
 import { useAuth } from "@/auth/AuthProvider";
 import { Artwork } from "@/components/Artwork";
@@ -14,6 +14,7 @@ import { showToast } from "@/components/Toast";
 import { castBridge } from "@/features/cast/bridge";
 import { castCommand, castConnect, castDisconnect, RECEIVER_CLIENT, RECEIVER_NAMESPACE, receiverDeviceId, useCastDevices } from "@/features/cast/cast";
 import { logEvent } from "@/features/diagnostics/log";
+import { usePageTitle } from "@/platform/pageTitle";
 import { createGroup, getTogether, joinGroup, leaveGroup, setPlayTarget, useTogether, type TogetherState } from "./store";
 import "./together.css";
 
@@ -35,6 +36,7 @@ async function attempt(action: () => Promise<unknown>, failure: string) {
  * members play, pause and seek in sync.
  */
 export default function TogetherPage() {
+  usePageTitle("Devices & Watch Together");
   return (
     <div className="page together">
       <header className="page-header">
@@ -283,7 +285,7 @@ function RemoteControl({ target }: { target: NonNullable<TogetherState["target"]
                 >
                   {audio.map((a) => (
                     <option key={a.Index} value={a.Index}>
-                      {a.DisplayTitle ?? a.Language ?? `Audio ${a.Index}`}
+                      {trackTitle(a)}
                     </option>
                   ))}
                 </select>
@@ -298,7 +300,7 @@ function RemoteControl({ target }: { target: NonNullable<TogetherState["target"]
                   <option value={-1}>Subtitles off</option>
                   {subs.map((a) => (
                     <option key={a.Index} value={a.Index}>
-                      {a.DisplayTitle ?? a.Language ?? `Subtitle ${a.Index}`}
+                      {trackTitle(a)}
                     </option>
                   ))}
                 </select>

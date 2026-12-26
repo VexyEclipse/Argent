@@ -48,6 +48,9 @@ describe("episode lists", () => {
 
 describe("numbering", () => {
   it("runs on across seasons, unshaken by a missing file, skipping specials", () => {
+    // A film that shares an episode's number, or a number read off a file name, is nobody's episode there.
+    const guessed = { ...ep("x", 1, 40), ParentIndexNumber: undefined, NumberFromFile: true };
+    expect([...absoluteNumbers([ep("a", 1, 1), { ...ep("film", 1, 4), SeparateFile: true }, guessed]).keys()]).toEqual(["a"]);
     const n = absoluteNumbers([ep("a", 1, 1), ep("b", 1, 3), ep("c", 2, 1), ep("sp", 0, 1)]);
     expect(n.get("a")).toBe(1);
     expect(n.get("b")).toBe(3);

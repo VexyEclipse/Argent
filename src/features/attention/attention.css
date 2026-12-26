@@ -1,0 +1,208 @@
+.attention {
+  max-width: 1100px;
+}
+.attention__section {
+  margin-bottom: var(--sp-12);
+}
+.attention__head {
+  margin-bottom: var(--sp-4);
+}
+.attention__head--action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-6);
+}
+.attention__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.attention__count {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.attention__hint {
+  max-width: 65ch;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.attention__list,
+.attention__files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attention__row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line-1);
+}
+.attention__group {
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line-1);
+}
+.is-ignored > * {
+  opacity: 0.6;
+}
+.attention__thumb {
+  aspect-ratio: 2 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-3);
+}
+.attention__thumb .artwork {
+  width: 100%;
+  height: 100%;
+}
+.attention__text {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--sp-3);
+  align-items: baseline;
+  min-width: 0;
+}
+.attention__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-weight: 500;
+}
+a.attention__name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.attention__meta {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.attention__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.attention__text .attention__path {
+  grid-column: 1 / -1;
+}
+.attention__actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+.attention__group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.attention__group-head > .attention__meta {
+  flex: 1;
+}
+.attention__open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+}
+.attention__open svg {
+  flex: none;
+  color: var(--text-2);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.attention__open svg.is-open {
+  transform: rotate(90deg);
+}
+.attention__detail {
+  padding: 0 0 var(--sp-2) 28px;
+}
+.attention__sub {
+  margin: var(--sp-3) 0 var(--sp-1);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.attention__file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 44px;
+}
+.attention__file .attention__path {
+  flex: 1;
+}
+.attention__more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.attention__more:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text-1);
+}
+.attention__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.attention__bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--bg-3);
+}
+.attention__bar span {
+  display: block;
+  height: 100%;
+  background: var(--silver-100);
+  transition: width var(--dur-fast) linear;
+}
+.attention__clear {
+  margin-bottom: var(--sp-12);
+  color: var(--text-2);
+}
+.attention__when {
+  margin-top: var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 760px) {
+  .attention__row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    row-gap: var(--sp-2);
+  }
+  .attention__actions {
+    grid-column: 2;
+  }
+  .attention__group-head,
+  .attention__head--action {
+    flex-wrap: wrap;
+  }
+  .attention__open {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+}

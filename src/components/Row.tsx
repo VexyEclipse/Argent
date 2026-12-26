@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { useRowPlace } from "@/layouts/places";
 import { scrollBehavior } from "@/platform/motion";
 import { Icon } from "./Icon";
 import { useReveal } from "./reveal";
@@ -14,13 +15,15 @@ interface Props {
   children?: ReactNode;
   className?: string;
   actions?: ReactNode;
+  /** Its first card says what the row is: the heading is there for screen readers only. */
+  quiet?: boolean;
 }
 
 /**
  * Horizontal carousel. Native scrolling (touch, trackpad, wheel+shift) with paged
  * arrow buttons on pointer devices and a D-pad row boundary for TV.
  */
-export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", children, className = "", actions }: Props) {
+export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", children, className = "", actions, quiet }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   // Whether the viewer has moved this row (swipe, sideways wheel, the arrows, focus by
@@ -32,9 +35,22 @@ export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", chi
   const section = useRef<HTMLElement>(null);
   useReveal(section, title);
 
+  // Coming back to the page: along the row to where you left it, once its cards are there.
+  const place = useRowPlace(title);
+  const from = useRef(place.from);
+  const note = useRef(place.note);
+  note.current = place.note;
+
   const holdStart = useCallback(() => {
     const el = track.current;
-    if (el && !moved.current && el.scrollLeft > 0) el.scrollLeft = 0;
+    if (!el) return;
+    if (from.current > 0 && el.scrollWidth - el.clientWidth >= from.current) {
+      moved.current = true;
+      // Straight there: the row's own easing would show it sliding.
+      el.scrollTo({ left: from.current, behavior: "instant" });
+      from.current = 0;
+    }
+    if (!moved.current && el.scrollLeft > 0) el.scrollLeft = 0;
   }, []);
 
   const measure = useCallback(() => {
@@ -48,6 +64,7 @@ export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", chi
       settle.current = window.setTimeout(() => {
         if ((track.current?.scrollLeft ?? 0) <= 4) moved.current = false;
       }, 600);
+    if (moved.current) note.current(el.scrollLeft);
     const start = el.scrollLeft <= 4;
     const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
     // Runs on every scroll frame: only a change at an edge redraws the row.
@@ -83,7 +100,7 @@ export function Row({ title, eyebrow, seeAllTo, loading, variant = "poster", chi
 
   return (
     <section className={`row row--${variant} ${className}`} ref={section}>
-      <header className="row__header">
+      <header className={quiet ? "sr-only" : "row__header"}>
         <div className="row__titles">
           {eyebrow && <span className="eyebrow">{eyebrow}</span>}
           <h2 className="row__title">

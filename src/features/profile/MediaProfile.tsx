@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems } from "@/api/jellyfin";
+import { useFilmGroups, watchedOnce } from "@/api/filmCopies";
 import { backdropImage, posterImage } from "@/api/images";
 import { useLibraryGroups } from "@/api/libraries";
 import type { BaseItem } from "@/api/types";
@@ -44,9 +45,9 @@ const linkOf = (id: string, e: RatingEntry) => (e.type === "Season" && e.seriesI
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="mp-stat">
-      <span className="mp-stat__label">{label}</span>
-      <span className="mp-stat__value">{value}</span>
-      {sub && <span className="mp-stat__sub">{sub}</span>}
+      <dt className="mp-stat__label">{label}</dt>
+      <dd className="mp-stat__value">{value}</dd>
+      {sub && <dd className="mp-stat__sub">{sub}</dd>}
     </div>
   );
 }
@@ -122,20 +123,27 @@ function WatchStatsPanel({
         </button>
       )}
       <div className="mp-stats">
-        <Stat label="Hours watched" value={`≈ ${fmtInt(Math.round(stats.hours))}`} sub={`${(stats.hours / 24).toFixed(1)} days of screen time`} />
-        <Stat label="Movies" value={fmtInt(stats.movies)} sub={`${fmtInt(Math.round(stats.movieHours))} h`} />
-        <Stat label="Series" value={fmtInt(stats.seriesFinished)} sub={`finished · ${fmtInt(stats.seriesStarted)} started`} />
-        <Stat label="Episodes" value={fmtInt(stats.episodes)} sub={`${fmtInt(Math.round(stats.episodeHours))} h`} />
-        {hasAnime && (
-          <Stat
-            label="Anime"
-            value={fmtInt(stats.anime.titles)}
-            sub={`titles · ${fmtInt(stats.anime.episodes)} eps · ${fmtInt(Math.round(stats.anime.hours))} h`}
-          />
-        )}
-        <Stat label="This year" value={fmtInt(stats.thisYear)} sub="titles watched" />
-        <Stat label="Rewatches" value={fmtInt(stats.rewatches)} sub="extra plays" />
-        <Stat label="Rated" value={fmtInt(rated.count)} sub={rated.count ? `average ${rated.average.toFixed(1)} / 10` : "nothing yet"} />
+        <div className="mp-headline">
+          <span className="mp-headline__value">{fmtInt(Math.round(stats.hours))}</span>
+          <span className="mp-headline__label">
+            {Math.round(stats.hours) === 1 ? "hour" : "hours"} watched, about {(stats.hours / 24).toFixed(1)} days of screen time
+          </span>
+        </div>
+        <dl className="mp-figures">
+          <Stat label="Movies" value={fmtInt(stats.movies)} sub={`${fmtInt(Math.round(stats.movieHours))} h`} />
+          <Stat label="Series" value={fmtInt(stats.seriesFinished)} sub={`finished · ${fmtInt(stats.seriesStarted)} started`} />
+          <Stat label="Episodes" value={fmtInt(stats.episodes)} sub={`${fmtInt(Math.round(stats.episodeHours))} h`} />
+          {hasAnime && (
+            <Stat
+              label="Anime"
+              value={fmtInt(stats.anime.titles)}
+              sub={`titles · ${fmtInt(stats.anime.episodes)} eps · ${fmtInt(Math.round(stats.anime.hours))} h`}
+            />
+          )}
+          <Stat label="This year" value={fmtInt(stats.thisYear)} sub="titles watched" />
+          <Stat label="Rewatches" value={fmtInt(stats.rewatches)} sub="extra plays" />
+          <Stat label="Rated" value={fmtInt(rated.count)} sub={rated.count ? `average ${rated.average.toFixed(1)} / 10` : "nothing yet"} />
+        </dl>
       </div>
       <div className="mp-panel__split">
         <div>
@@ -158,21 +166,29 @@ function WatchStatsPanel({
         </div>
         <div>
           <h2 className="mp-subtitle">Your scores</h2>
-          <div className="mp-dist" aria-label="How often you give each score">
-            {rated.distribution.map((n, i) => (
-              <div key={i} className="mp-dist__col" title={`${n} × ${i + 1}/10`}>
-                <span className="mp-dist__bar" style={{ height: `${(n / Math.max(1, ...rated.distribution)) * 100}%` }} />
-                <span className="mp-dist__n">{i + 1}</span>
-              </div>
-            ))}
-          </div>
+          {rated.count ? (
+            <div
+              className="mp-dist"
+              role="img"
+              aria-label={`How often you give each score: ${rated.distribution.map((n, i) => `${i + 1} out of 10, ${n}`).join("; ")}`}
+            >
+              {rated.distribution.map((n, i) => (
+                <div key={i} className="mp-dist__col" title={`${n} × ${i + 1}/10`}>
+                  <span className="mp-dist__bar" style={{ height: `${(n / Math.max(1, ...rated.distribution)) * 100}%` }} />
+                  <span className="mp-dist__n">{i + 1}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mp-muted">Rate something you've watched, with the star on its page, to see how you score.</p>
+          )}
           {stats.mostWatched && (
             <p className="mp-muted mp-most">
               Most watched:{" "}
               <Link to={`/details/${stats.mostWatched.id}`} className="mp-link">
                 {stats.mostWatched.name}
               </Link>{" "}
-              · {stats.mostWatched.episodes} episodes · {Math.round(stats.mostWatched.hours)} h
+              · {stats.mostWatched.episodes} {stats.mostWatched.episodes === 1 ? "episode" : "episodes"} · {Math.round(stats.mostWatched.hours)} h
             </p>
           )}
         </div>
@@ -508,16 +524,20 @@ export function MediaProfile() {
     staleTime: 10 * 60_000,
   });
   const watch = useQuery({ queryKey: ["watch-data", userId], queryFn: fetchWatchData, enabled: Boolean(userId), staleTime: 5 * 60_000 });
+  const copies = useFilmGroups();
+  const watched = useMemo(() => watch.data && { ...watch.data, movies: watchedOnce(watch.data.movies, copies) }, [watch.data, copies]);
 
   const byId = useMemo(() => items.data ?? new Map<string, BaseItem>(), [items.data]);
   const anime = animeIds.data ?? new Set<string>();
   const hasAnime = animeLibIds.length > 0;
-  const stats = useMemo(
-    () => (watch.data && animeIds.data ? computeWatchStats({ ...watch.data, animeIds: animeIds.data }) : undefined),
-    [watch.data, animeIds.data],
-  );
-  const backlog = useMemo(() => (watch.data ? ratingBacklog(watch.data, state.ratings) : []), [watch.data, state.ratings]);
-  const years = useMemo(() => (watch.data ? reviewYears(watch.data) : []), [watch.data]);
+  const stats = useMemo(() => (watched && animeIds.data ? computeWatchStats({ ...watched, animeIds: animeIds.data }) : undefined), [watched, animeIds.data]);
+  const backlog = useMemo(() => {
+    if (!watched) return [];
+    // A score given to one copy of a film is the film's.
+    const movies = watched.movies.filter((m) => !copies.get(m.Id)?.some((id) => state.ratings[id]));
+    return ratingBacklog({ ...watched, movies }, state.ratings);
+  }, [watched, copies, state.ratings]);
+  const years = useMemo(() => (watched ? reviewYears(watched) : []), [watched]);
   const titles = useMemo(() => all.filter(([, e]) => isTitle(e)), [all]);
   const rated = ratingStats(titles.map(([, e]) => e));
   const top = useMemo(() => sortRatings(titles, "stars", state.order.ids), [titles, state.order.ids]);
@@ -671,8 +691,8 @@ export function MediaProfile() {
       <Lingers when={exporting && items.data}>
         {(data) => <ExportDialog entries={top} items={data} userName={user?.Name ?? "My"} onClose={() => setExporting(false)} />}
       </Lingers>
-      {reviewing && watch.data && years.length > 0 && (
-        <YearInReview data={watch.data} ratings={state} items={byId} years={years} userName={user?.Name ?? "Your"} onClose={() => setReviewing(false)} />
+      {reviewing && watched && years.length > 0 && (
+        <YearInReview data={watched} ratings={state} items={byId} years={years} userName={user?.Name ?? "Your"} onClose={() => setReviewing(false)} />
       )}
     </div>
   );

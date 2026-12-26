@@ -97,8 +97,8 @@ function SelectionBar({ items }: { items: BaseItem[] }) {
 }
 
 /**
- * Library management for administrators: the right-click menu, its dialogs and
- * multi-select. Renders nothing for everyone else.
+ * The right-click menu for everyone, and library management for administrators: its
+ * dialogs and multi-select.
  */
 export function ManageHost() {
   const { isAdmin } = useAuth();
@@ -117,10 +117,25 @@ export function ManageHost() {
     endSelection();
   }, [location.pathname]);
 
-  if (!isAdmin) return null;
+  const actions = <Lingers when={menu}>{(menu) => <ContextMenu menu={menu} key={`${menu.item.Id}-${menu.x}-${menu.y}`} />}</Lingers>;
+  // Playlists are everyone's to make; Jellyfin says who may delete one.
+  if (!isAdmin)
+    return (
+      <>
+        {actions}
+        <Lingers when={dialog}>
+          {({ kind, items }) => (
+            <>
+              {kind === "playlist" && <AddToListDialog items={items} kind="playlist" />}
+              {kind === "delete" && items.every((i) => i.Type === "Playlist") && <DeleteDialog items={items} />}
+            </>
+          )}
+        </Lingers>
+      </>
+    );
   return (
     <>
-      <Lingers when={menu}>{(menu) => <ContextMenu menu={menu} key={`${menu.item.Id}-${menu.x}-${menu.y}`} />}</Lingers>
+      {actions}
       {selection && <SelectionBar items={[...selection.values()]} />}
       <Lingers when={dialog}>
         {({ kind, items }) => (

@@ -6,6 +6,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { usePlatform } from "@/platform/platform";
 import { isBackKey } from "@/platform/spatialNavigation";
 import { MAX_NOTE, QUICK_TAGS, STAR_STEP, clampStars, formatStars, pickStar, starFill, starPaintWidth, type RateTarget } from "./logic";
@@ -37,6 +38,8 @@ export function RateDialog({ target, mode, onClose }: DialogProps) {
   const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
   const [spoiler, setSpoiler] = useState(Boolean(existing?.spoiler));
   const firstStar = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
   const rewatch = mode === "prompt" && Boolean(existing);
 
   const art = useQuery({
@@ -100,7 +103,7 @@ export function RateDialog({ target, mode, onClose }: DialogProps) {
   const eyebrow = mode === "edit" ? (existing ? "Your rating" : `Rate this ${TYPE_LABEL[target.type].toLowerCase()}`) : `Finished · ${TYPE_LABEL[target.type]}`;
 
   return (
-    <div className="rate" role="dialog" aria-modal="true" aria-label={`Rate ${target.name}`} data-nav-trap>
+    <div ref={box} tabIndex={-1} className="rate" role="dialog" aria-modal="true" aria-label={`Rate ${target.name}`} data-nav-trap>
       {backdrop && <img className="rate__bg" src={backdrop.url} alt="" aria-hidden="true" />}
       <div className="rate__scrim" />
       <div className="rate__panel fade-in">

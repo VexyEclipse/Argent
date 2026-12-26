@@ -199,10 +199,22 @@ export const addToCollection = (collectionId: string, ids: string[]) =>
 export const createCollection = (name: string, ids: string[]) =>
   client().request<{ Id: string }>("/Collections", { method: "POST", query: { name, ids, isLocked: false } });
 
+/** The playlists this account can see, but for the ones that hold music. */
 export const getPlaylists = () =>
-  client().request<ItemsResult>("/Items", {
-    query: { userId: uid(), includeItemTypes: ["Playlist"], recursive: true, sortBy: ["SortName"], sortOrder: "Ascending", limit: 500, enableImageTypes: ["Primary"] },
-  });
+  client()
+    .request<ItemsResult>("/Items", {
+      query: {
+        userId: uid(),
+        includeItemTypes: ["Playlist"],
+        recursive: true,
+        sortBy: ["SortName"],
+        sortOrder: "Ascending",
+        limit: 500,
+        fields: ["ChildCount", "PrimaryImageAspectRatio"],
+        enableImageTypes: ["Primary"],
+      },
+    })
+    .then((r) => ({ ...r, Items: r.Items.filter((p) => p.MediaType !== "Audio") }));
 
 export const addToPlaylist = (playlistId: string, ids: string[]) =>
   client().request<void>(`/Playlists/${playlistId}/Items`, { method: "POST", query: { ids, userId: uid() } });

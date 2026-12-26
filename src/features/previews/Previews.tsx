@@ -4,9 +4,9 @@ import { useLocation, useNavigate } from "react-router";
 import { plainText } from "@/api/format";
 import { logoImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
-import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { detailsPath } from "@/components/MediaCard";
 import { openMenu } from "@/features/manage/store";
 import { useReminder } from "@/features/upcoming/reminders";
@@ -488,6 +488,19 @@ function HoverCard({ target, leaving, onGone }: { target: HoverTarget; leaving: 
             <WatchlistButton item={item} className="hpreview__btn" />
             {target.remind && <RemindButton item={item} className="hpreview__btn" />}
             <span className="hpreview__spacer" />
+            <button
+              className="hpreview__btn"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                closeHover();
+                openMenu(item, { x: r.left, y: r.bottom + 8 }, true);
+              }}
+              aria-label={`More actions for ${headline(item)}`}
+              aria-haspopup="menu"
+              title="More"
+            >
+              <Icon name="more" size={20} />
+            </button>
             <button className="hpreview__btn" onClick={() => go(detailsPath(item))} aria-label="Details" title="Details">
               <Icon name="chevronDown" size={20} />
             </button>
@@ -552,9 +565,10 @@ function HoverLayer({ hover }: { hover: HoverTarget | null }) {
 
 function PreviewSheet({ item: base }: { item: BaseItem }) {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
   const item = usePreviewDetails(base)!;
   const [muted, setMuted] = useState(true);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -571,11 +585,9 @@ function PreviewSheet({ item: base }: { item: BaseItem }) {
     closeSheet();
     navigate(to);
   };
-  const manageable = isAdmin && item.LocationType !== "Virtual";
-
   return createPortal(
     <div className="modal-backdrop psheet-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeSheet()} data-nav-trap>
-      <div className="psheet" role="dialog" aria-modal="true" aria-label={`Preview: ${headline(item)}`}>
+      <div ref={box} tabIndex={-1} className="psheet" role="dialog" aria-modal="true" aria-label={`Preview: ${headline(item)}`}>
         <span className="psheet__grip" aria-hidden="true" />
         <div className="psheet__media">
           <PreviewMedia item={item} delay={450} muted={muted} showLogo={item.Type !== "Episode"} />
@@ -596,18 +608,17 @@ function PreviewSheet({ item: base }: { item: BaseItem }) {
             <Button variant="secondary" icon="info" onClick={() => go(detailsPath(item))}>
               Details
             </Button>
-            {manageable && (
-              <Button
-                variant="icon"
-                icon="more"
-                className="psheet__icon"
-                aria-label="More actions"
-                onClick={() => {
-                  closeSheet();
-                  openMenu(item, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, true);
-                }}
-              />
-            )}
+            <Button
+              variant="icon"
+              icon="more"
+              className="psheet__icon"
+              aria-label="More actions"
+              aria-haspopup="menu"
+              onClick={() => {
+                closeSheet();
+                openMenu(item, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, true);
+              }}
+            />
           </div>
         </div>
       </div>

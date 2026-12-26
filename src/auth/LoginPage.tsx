@@ -4,9 +4,11 @@ import { ApiError, normaliseServerUrl, type JellyfinClient } from "@/api/client"
 import { authenticateByName, authenticateWithQuickConnect, getPublicUsers, quickConnectEnabled, quickConnectInitiate, quickConnectState } from "@/api/jellyfin";
 import type { PublicSystemInfo, User } from "@/api/types";
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/Icon";
+import { usePageTitle } from "@/platform/pageTitle";
 import { JellyfinLogo } from "@/components/JellyfinLogo";
 import { loadAppConfig } from "@/config/appConfig";
-import { probeServer, useAuth, type Account } from "./AuthProvider";
+import { probeServer, useAuth, type Account, type SignInProblem } from "./AuthProvider";
 import "./login.css";
 
 const LAST_SERVER_KEY = "argent.lastServer";
@@ -24,8 +26,11 @@ function defaultServerGuess(): string {
 }
 
 export function LoginPage() {
-  const { accounts, switchAccount } = useAuth();
+  const { accounts, switchAccount, problem } = useAuth();
+  usePageTitle("Sign in");
   const [step, setStep] = useState<Step>({ kind: "server" });
+  // Asked for the address: don't go straight back to the server it already knew.
+  const [changing, setChanging] = useState(false);
   const appConfig = useQuery({ queryKey: ["app-config"], queryFn: loadAppConfig, staleTime: Infinity });
 
   return (
@@ -35,21 +40,65 @@ export function LoginPage() {
         <div className="login__brand">
           <JellyfinLogo size={40} />
         </div>
+        {problem && <ProblemNotice problem={problem} onRetry={() => switchAccount(problem.account)} />}
         {step.kind === "server" ? (
           <>
             {accounts.length > 0 && <SavedAccounts accounts={accounts} onPick={switchAccount} />}
             <ServerStep
-              initial={defaultServerGuess() || appConfig.data?.defaultServerUrl || ""}
-              autoConnect={Boolean(appConfig.data?.defaultServerUrl) && !accounts.length}
+              initial={problem?.account.serverUrl || defaultServerGuess() || appConfig.data?.defaultServerUrl || ""}
+              autoConnect={!changing && ((Boolean(appConfig.data?.defaultServerUrl) && !accounts.length) || problem?.kind === "expired")}
               onConnected={(client, info) => setStep({ kind: "user", client, info })}
             />
           </>
         ) : (
-          <UserStep client={step.client} info={step.info} onBack={() => setStep({ kind: "server" })} />
+          <UserStep
+            client={step.client}
+            info={step.info}
+            onBack={() => {
+              setChanging(true);
+              setStep({ kind: "server" });
+            }}
+          />
         )}
       </div>
     </div>
   );
+}
+
+/** Why you're here, when you were signed in: the server didn't answer, or it ended your session. */
+function ProblemNotice({ problem, onRetry }: { problem: SignInProblem; onRetry: () => void }) {
+  const { serverName, serverUrl, userName } = problem.account;
+  if (problem.kind === "expired")
+    return (
+      <div className="login__notice" role="alert">
+        <Icon name="info" size={20} />
+        <p>
+          <strong>Sign in again.</strong> {serverName} ended {userName}'s session on this device.
+        </p>
+      </div>
+    );
+  return (
+    <div className="login__notice" role="alert">
+      <Icon name="info" size={20} />
+      <div>
+        <p>
+          <strong>Couldn't reach {serverName}.</strong> You're still signed in. Check that the server is on, and that this device is on a network that can reach{" "}
+          <span className="login__address">{serverUrl}</span>.
+        </p>
+        <Button variant="primary" size="sm" icon="refresh" onClick={onRetry} data-autofocus>
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What went wrong connecting to an address someone typed. */
+function connectProblem(error: unknown, target: string): string {
+  if (error instanceof ApiError) return `Something answered at ${target}, but it isn't a Jellyfin server. Check the port: Jellyfin's is usually 8096.`;
+  if (window.location.protocol === "https:" && target.startsWith("http://") && !/^http:\/\/(localhost|127\.)/.test(target))
+    return `This page came over https, so the browser won't let it connect to an http address. Use the server's https address, or open Argent over http.`;
+  return `No answer from ${target}. Check the address and port (usually 8096), that the server is on, and that this device is on the same network.`;
 }
 
 function SavedAccounts({ accounts, onPick }: { accounts: Account[]; onPick: (a: Account) => void }) {
@@ -103,8 +152,8 @@ function ServerStep({
         /* ignore */
       }
       onConnected(client, info);
-    } catch {
-      setError("Couldn't reach a media server at that address.");
+    } catch (e) {
+      setError(connectProblem(e, target));
     } finally {
       setBusy(false);
     }
@@ -138,9 +187,14 @@ function ServerStep({
           spellCheck={false}
           autoFocus
           data-autofocus
+          aria-invalid={Boolean(error)}
         />
       </label>
-      {error && <p className="login__error">{error}</p>}
+      {error && (
+        <p className="login__error" role="alert">
+          {error}
+        </p>
+      )}
       <Button variant="primary" type="submit" disabled={busy || !url.trim()}>
         {busy ? "Connecting…" : "Continue"}
       </Button>
@@ -155,22 +209,25 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [quick, setQuick] = useState<{ code: string; secret: string } | null>(null);
+  const [quick, setQuick] = useState<string | null>(null);
+  const [quickTry, setQuickTry] = useState(0);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const users = useQuery({ queryKey: ["public-users", client.serverUrl], queryFn: () => getPublicUsers(client), staleTime: 60_000 });
   const qcEnabled = useQuery({ queryKey: ["qc-enabled", client.serverUrl], queryFn: () => quickConnectEnabled(client).catch(() => false) });
 
-  // Quick Connect: show a code, poll until the user approves it from a signed-in device.
+  // Quick Connect: show a code, poll until the user approves it from a signed-in device. The
+  // server forgets a code after ten minutes; a new one takes its place, so the one on screen
+  // always works.
   useEffect(() => {
     if (mode !== "quick") return;
     let cancelled = false;
     let timer = 0;
-    (async () => {
+    const begin = async () => {
       try {
         const init = await quickConnectInitiate(client);
         if (cancelled) return;
-        setQuick({ code: init.Code, secret: init.Secret });
+        setQuick(init.Code);
         const poll = async () => {
           if (cancelled) return;
           try {
@@ -180,21 +237,31 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
               if (!cancelled) completeSignIn(client.serverUrl, info.ServerName, result);
               return;
             }
-          } catch {
-            /* transient */
+          } catch (e) {
+            // The server no longer knows the code. Anything else (a dropped connection) may pass.
+            if (e instanceof ApiError && e.status >= 400 && e.status < 500) return cancelled ? undefined : begin();
           }
           timer = window.setTimeout(poll, 3000);
         };
         timer = window.setTimeout(poll, 3000);
-      } catch {
-        if (!cancelled) setError("Quick Connect is unavailable on this server.");
+      } catch (e) {
+        if (cancelled) return;
+        setQuick(null);
+        setError(
+          e instanceof ApiError
+            ? `${info.ServerName} wouldn't give out a code. Quick Connect may be turned off there.`
+            : `Couldn't get a code: ${info.ServerName} didn't answer. Check that it's on, then try again.`,
+        );
       }
-    })();
+    };
+    setQuick(null);
+    setError(null);
+    begin();
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [mode, client, info.ServerName, completeSignIn]);
+  }, [mode, quickTry, client, info.ServerName, completeSignIn]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -204,7 +271,13 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
       const result = await authenticateByName(client, username.trim(), password);
       completeSignIn(client.serverUrl, info.ServerName, result);
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? "That username or password isn't right." : "Sign-in failed. Check the server and try again.");
+      setError(
+        err instanceof ApiError && err.status === 401
+          ? "That username or password isn't right."
+          : err instanceof ApiError
+            ? `${info.ServerName} refused the sign-in (error ${err.status}). The account may be disabled or not allowed from here.`
+            : `${info.ServerName} didn't answer. Check that it's on, then try again.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -266,7 +339,11 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
               autoComplete="current-password"
             />
           </label>
-          {error && <p className="login__error">{error}</p>}
+          {error && (
+            <p className="login__error" role="alert">
+              {error}
+            </p>
+          )}
           <Button variant="primary" type="submit" disabled={busy || !username.trim()}>
             {busy ? "Signing in…" : "Sign in"}
           </Button>
@@ -281,10 +358,27 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
           <h1 className="login__title">Quick Connect</h1>
           <p className="muted">On a device where you're already signed in to this server, open Quick Connect and enter this code.</p>
           <div className="login__code" aria-live="polite">
-            {quick ? quick.code : "······"}
+            {quick ?? "······"}
           </div>
-          {error && <p className="login__error">{error}</p>}
-          <Button variant="ghost" onClick={() => setMode("password")}>
+          {error ? (
+            <>
+              <p className="login__error" role="alert">
+                {error}
+              </p>
+              <Button variant="primary" onClick={() => setQuickTry((n) => n + 1)}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <p className="login__waiting">Waiting for you to approve it. The code changes every ten minutes.</p>
+          )}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setError(null);
+              setMode("password");
+            }}
+          >
             Sign in with a password
           </Button>
         </div>

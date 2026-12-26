@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { setFavorite, setPlayed } from "@/api/jellyfin";
 import type { BaseItem, UserItemData } from "@/api/types";
+import { markFavourite, markWatched, type Mark } from "./watched";
 
-/** Optimistic favourite / watched toggles that keep every cached copy in sync. */
-export function useItemActions(item: BaseItem | undefined) {
+/**
+ * Optimistic favourite / watched toggles that keep every cached copy in sync. A failure puts
+ * the button back and says so. `copies`: the same film's other ids, marked watched with it.
+ */
+export function useItemActions(item: BaseItem | undefined, copies: string[] = []) {
   const qc = useQueryClient();
 
   const patch = (data: Partial<UserItemData>) => {
@@ -11,30 +14,22 @@ export function useItemActions(item: BaseItem | undefined) {
     qc.setQueryData<BaseItem>(["item", item.Id], (old) => (old ? { ...old, UserData: { ...old.UserData, ...data } } : old));
   };
 
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["home"] });
-    qc.invalidateQueries({ queryKey: ["rec", "history"] });
-    qc.invalidateQueries({ queryKey: ["browse"] });
-    qc.invalidateQueries({ queryKey: ["episodes"] });
-    qc.invalidateQueries({ queryKey: ["seasons"] });
-    qc.invalidateQueries({ queryKey: ["nextup"] });
-  };
-
   const favourite = useMutation({
-    mutationFn: (value: boolean) => setFavorite(item!.Id, value),
+    mutationFn: (value: boolean) => markFavourite(qc, item!, value),
     onMutate: (value) => patch({ IsFavorite: value }),
     onError: (_e, value) => patch({ IsFavorite: !value }),
-    onSettled: invalidate,
   });
 
   const played = useMutation({
-    mutationFn: (value: boolean) => setPlayed(item!.Id, value),
-    onMutate: (value) => patch({ Played: value, PlaybackPositionTicks: value ? 0 : item?.UserData?.PlaybackPositionTicks }),
-    onError: (_e, value) => patch({ Played: !value }),
-    onSettled: () => {
-      if (item) qc.invalidateQueries({ queryKey: ["item", item.Id] });
-      invalidate();
+    mutationFn: (value: boolean) =>
+      // A whole show is a lot to lose to a slip: it can be undone.
+      markWatched(qc, { ids: [item!.Id, ...copies], value, ...(item!.Type === "Series" ? { folders: [item!.Id], what: item!.Name } : {}) }),
+    onMutate: (value) => {
+      const was = item?.UserData;
+      patch({ Played: value, PlaybackPositionTicks: value ? 0 : was?.PlaybackPositionTicks });
+      return was;
     },
+    onError: (_e, value, was) => patch({ Played: !value, PlaybackPositionTicks: was?.PlaybackPositionTicks }),
   });
 
   return {
@@ -45,31 +40,11 @@ export function useItemActions(item: BaseItem | undefined) {
   };
 }
 
-/** Marks several items at once (a few requests in flight at a time). */
-async function setPlayedMany(ids: string[], value: boolean) {
-  const queue = [...ids];
-  const worker = async () => {
-    for (let id = queue.shift(); id; id = queue.shift()) await setPlayed(id, value);
-  };
-  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
-}
-
 /**
  * Watched state for many items: a whole season (Jellyfin marks its episodes), or a
  * list of episodes ("everything before this one").
  */
 export function useBulkPlayed() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ ids, value }: { ids: string[]; value: boolean }) => setPlayedMany(ids, value),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["item"] });
-      qc.invalidateQueries({ queryKey: ["episodes"] });
-      qc.invalidateQueries({ queryKey: ["seasons"] });
-      qc.invalidateQueries({ queryKey: ["nextup"] });
-      qc.invalidateQueries({ queryKey: ["home"] });
-      qc.invalidateQueries({ queryKey: ["browse"] });
-      qc.invalidateQueries({ queryKey: ["rec", "history"] });
-    },
-  });
+  return useMutation({ mutationFn: (mark: Mark) => markWatched(qc, mark) });
 }

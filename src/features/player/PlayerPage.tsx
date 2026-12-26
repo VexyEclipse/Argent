@@ -3,9 +3,11 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type Hls from "hls.js";
 import { chooseEdition, folderOf } from "@/api/duplicates";
+import { plainError } from "@/api/errors";
 import { getEpisodes, getItem, getMediaSegments } from "@/api/jellyfin";
 import { landscapeImage } from "@/api/images";
-import { episodeCode, TICKS_PER_SECOND } from "@/api/format";
+import { episodeCode, joinDots, TICKS_PER_SECOND, yearOf } from "@/api/format";
+import { getPlaylistItems } from "@/api/playlists";
 import { remotePlay, syncPlay } from "@/api/sessions";
 import type { BaseItem, MediaSegment } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -16,12 +18,14 @@ import { showToast, ToastHost } from "@/components/Toast";
 import { logEvent } from "@/features/diagnostics/log";
 import { castPlay } from "@/features/cast/cast";
 import { buildDiagnostics, copyText } from "@/features/diagnostics/report";
+import { around, following } from "@/features/playlists/logic";
 import { isFinished, ratingTarget, shouldPrompt } from "@/features/ratings/logic";
 import { readRatingPrefs } from "@/features/ratings/prefs";
 import { queueRatePrompt } from "@/features/ratings/prompt";
 import { readRatings } from "@/features/ratings/store";
 import { getTogether, setPlayTarget, useTogether } from "@/features/together/store";
 import { useSyncPlayer, type SyncPlayer } from "@/features/together/useSyncPlayer";
+import { usePageTitle } from "@/platform/pageTitle";
 import { usePlatform } from "@/platform/platform";
 import { isBackKey, moveFocus } from "@/platform/spatialNavigation";
 import { usePlayerCommands } from "./commands";
@@ -31,8 +35,27 @@ import { ExternalPlayback } from "./ExternalPlayback";
 import { episodeNeighbours, needsHlsJs, requestStream, resolvePlayable, type StreamInfo, type StreamOptions } from "./playback";
 import { activeCredits, activeSkip, autoSkipNow, nextChapter, outroStart, skipLabel, startTicks, subtitleChange, toggledSubtitle } from "./playerLogic";
 import { BottomBar, PlaybackInfo, TopBar, type Menu } from "./PlayerChrome";
-import { readAutoSkip, readMatchFrameRate, readPauseInfo, readSkipEditorKey, readSound, saveSound, readQuality, readVolume, rememberedVersion, rememberVersion, saveQuality, saveVolume } from "./prefs";
+import {
+  readAutoSkip,
+  readMatchFrameRate,
+  readPauseInfo,
+  readSkipEditorKey,
+  readSound,
+  readSubtitleStyle,
+  saveSound,
+  readQuality,
+  readRate,
+  readVolume,
+  rememberedVersion,
+  rememberVersion,
+  saveQuality,
+  saveRate,
+  saveSubtitleStyle,
+  saveVolume,
+  type SubtitleStyle,
+} from "./prefs";
 import { useAudioEffects, type SoundPrefs } from "./audioEffects";
+import { setSleepTimer, useSleep } from "./sleepTimer";
 import { pickSource } from "./streamPlan";
 import { carriedTracks, rememberTrack } from "./trackChoices";
 import { PauseInfo } from "./PauseInfo";
@@ -67,14 +90,15 @@ export default function PlayerPage() {
   useEffect(
     () => () => {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      setSleepTimer(null);
     },
     [],
   );
   // A download plays from the device: asked for, or the only way while offline.
   if (params.has("offline") || status === "offline") return <OfflineRoute key={id} id={id} />;
-  // Remount per title, per hand-off back from a native player and per group queue entry,
-  // so each gets a clean session.
-  return <PlayerRoute key={`${id}-${params.get("engine") ?? ""}-${params.get("together") ?? ""}`} id={id} />;
+  // Remount per title, per hand-off back from a native player and per group queue or playlist
+  // entry, so each gets a clean session.
+  return <PlayerRoute key={[id, params.get("engine"), params.get("together"), params.get("at")].join("-")} id={id} />;
 }
 
 /** A downloaded title in the page's own player, with Up Next through the other downloaded episodes. */
@@ -111,10 +135,13 @@ function PlayerRoute({ id }: { id: string }) {
   const together = useTogether();
   const here = params.has("here") || params.has("together");
 
+  const clip = params.has("clip");
+
   // Resolved once per mount: a background refetch would restart the stream.
   const resolved = useQuery({
     queryKey: ["play", id],
-    queryFn: () => resolvePlayable(id),
+    // A clip from a show's Extras row is played itself, not the episode whose number it has.
+    queryFn: () => resolvePlayable(id, clip),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -127,9 +154,23 @@ function PlayerRoute({ id }: { id: string }) {
   const neighbours = useQuery({
     queryKey: ["play", "neighbours", item?.Id, shuffle],
     queryFn: async () => (shuffle ? { prev: null, next: await shuffleEpisode(shuffle, item!.Id) } : episodeNeighbours(item!)),
-    enabled: item?.Type === "Episode",
+    enabled: item?.Type === "Episode" && !clip,
     staleTime: shuffle ? Infinity : 60_000,
   });
+  // Playing through a playlist, in its order or a shuffled one (`mix`): before and after are the
+  // playlist's, from the place this title has in it (`at`).
+  const list = params.get("list");
+  const mix = numberParam(params.get("mix"));
+  const place = numberParam(params.get("at"));
+  const inList = useQuery({
+    queryKey: ["play", "list", list, mix, place, id, item?.Id],
+    queryFn: async () => around(await getPlaylistItems(list!), [id, item!.Id], mix, place),
+    enabled: Boolean(list && item),
+    staleTime: Infinity,
+  });
+  const beside = list ? inList.data : neighbours.data;
+  const kept = [shuffle && `&shuffle=${shuffle}`, list && `&list=${list}`, mix !== undefined && `&mix=${mix}`].filter(Boolean).join("");
+  const along = `${kept}${place === undefined ? "" : `&at=${place}`}`;
   // Whether the show is still airing: catching up on one isn't finishing it.
   const series = useQuery({
     queryKey: ["play", "series", item?.SeriesId],
@@ -154,10 +195,18 @@ function PlayerRoute({ id }: { id: string }) {
     if (window.history.length > 1) navigate(-1);
     else navigate(item ? `/details/${item.Type === "Episode" ? item.SeriesId : item.Id}` : "/", { replace: true });
   }, [navigate, item]);
+  const listed = inList.data;
   const playItem = useCallback(
-    (target: BaseItem | null | undefined) => target && navigate(`/play/${target.Id}?start=0${shuffle ? `&shuffle=${shuffle}` : ""}`, { replace: true }),
-    [navigate, shuffle],
+    (target: BaseItem | null | undefined) => {
+      if (!target) return;
+      const at = !listed || listed.at < 0 ? undefined : target === listed.next ? listed.at + 1 : target === listed.prev ? listed.at - 1 : undefined;
+      navigate(`/play/${target.Id}?start=0${kept}${at === undefined ? "" : `&at=${at}`}`, { replace: true });
+    },
+    [navigate, kept, listed],
   );
+  // One picked from the episode list carries on from where it was left.
+  const playEpisode = useCallback((target: BaseItem) => navigate(`/play/${target.Id}`, { replace: true }), [navigate]);
+  usePageTitle(item && (item.Type === "Episode" ? `${item.SeriesName}: ${item.Name}` : item.Name));
 
   // ---- where it plays ------------------------------------------------------------------
   type Route = { kind: "pending" } | { kind: "remote" } | { kind: "group"; failed?: boolean } | { kind: "external"; engine: ExternalEngine } | { kind: "web" };
@@ -181,14 +230,18 @@ function PlayerRoute({ id }: { id: string }) {
       const target = getTogether().target;
       if (target && !here) {
         if (target.CastId) await castPlay({ id: target.CastId, name: target.DeviceName ?? "" }, item, start, version ?? undefined);
-        else await remotePlay(target.Id, [item.Id], start, version ?? undefined);
+        else await remotePlay(target.Id, list ? await followingInList(list, [id, item.Id], mix, place) : [item.Id], start, version ?? undefined);
         logEvent("remote", `Sent ${item.Id} to ${target.DeviceName}`);
         if (!cancelled) navigate("/together", { replace: true });
         return;
       }
       if (inGroup && !here) {
         // Everyone in the group starts it; the queue update brings this device back here.
-        const ids = item.Type === "Episode" && item.SeriesId ? await followingEpisodes(item) : [item.Id];
+        const ids = list
+          ? await followingInList(list, [id, item.Id], mix, place)
+          : item.Type === "Episode" && item.SeriesId
+            ? await followingEpisodes(item)
+            : [item.Id];
         await syncPlay.setQueue(ids, start);
         if (!cancelled) setRoute({ kind: "group" });
         window.setTimeout(() => !cancelled && setRoute((r) => (r.kind === "group" ? { kind: "group", failed: true } : r)), 10_000);
@@ -259,14 +312,17 @@ function PlayerRoute({ id }: { id: string }) {
     </div>
   );
 
-  if (resolved.isError) return <PlaybackError message={resolved.error instanceof Error ? resolved.error.message : "This item couldn't be loaded."} onBack={exit} />;
+  if (resolved.isError) return <PlaybackError message={plainError(resolved.error, "This item couldn't be loaded.")} onBack={exit} />;
   if (!item || route.kind === "pending") return waiting("Loading…");
   if (route.kind === "remote") return waiting(`Sending to ${together.target?.DeviceName ?? "the other device"}…`);
   if (route.kind === "group")
     return waiting(
       route.failed ? "The group didn't start it. Check that everyone can play this title." : `Starting for ${together.group?.GroupName ?? "the group"}…`,
       route.failed && (
-        <button className="btn btn--primary btn--md" onClick={() => navigate(`/play/${item.Id}?start=${start / TICKS_PER_SECOND}&here=1`, { replace: true })}>
+        <button
+          className="btn btn--primary btn--md"
+          onClick={() => navigate(`/play/${item.Id}?start=${start / TICKS_PER_SECOND}&here=1${along}`, { replace: true })}
+        >
           Play just here
         </button>
       ),
@@ -276,8 +332,8 @@ function PlayerRoute({ id }: { id: string }) {
       <ExternalPlayback
         engine={route.engine}
         item={item}
-        next={neighbours.data?.next ?? null}
-        prev={neighbours.data?.prev ?? null}
+        next={beside?.next ?? null}
+        prev={beside?.prev ?? null}
         segments={skipSegments ?? []}
         startTicks={start}
         mediaSourceId={version ?? undefined}
@@ -288,7 +344,7 @@ function PlayerRoute({ id }: { id: string }) {
         onPosition={(s) => (position.current = s)}
         onFallback={(s) => {
           showToast("Playing in Argent's own player instead");
-          navigate(`/play/${item.Id}?start=${Math.floor(s)}&engine=web${version ? `&version=${version}` : ""}`, { replace: true });
+          navigate(`/play/${item.Id}?start=${Math.floor(s)}&engine=web${version ? `&version=${version}` : ""}${along}`, { replace: true });
         }}
         playItem={playItem}
         exit={exit}
@@ -297,8 +353,8 @@ function PlayerRoute({ id }: { id: string }) {
   return (
     <WebPlayer
       item={item}
-      next={neighbours.data?.next ?? null}
-      prev={neighbours.data?.prev ?? null}
+      next={beside?.next ?? null}
+      prev={beside?.prev ?? null}
       segments={skipSegments}
       startTicks={start}
       mediaSourceId={version ?? undefined}
@@ -307,12 +363,22 @@ function PlayerRoute({ id }: { id: string }) {
       position={position}
       exit={exit}
       playItem={playItem}
-      playCopy={(copyId, s) => navigate(`/play/${copyId}?start=${s}&engine=web`, { replace: true })}
+      playEpisode={playEpisode}
+      playCopy={(copyId, s) => navigate(`/play/${copyId}?start=${s}&engine=web${along}`, { replace: true })}
     />
   );
 }
 
 const numberParam = (v: string | null) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/** A playlist from this title on, for another device or a group. */
+async function followingInList(list: string, ids: string[], mix?: number, place?: number): Promise<string[]> {
+  // The copy that was going to play here, then the rest.
+  return [ids[ids.length - 1], ...following(await getPlaylistItems(list), ids, mix, place).slice(0, 49)];
+}
+
+/** What the next title is, under its name: "S2 · E5", with the show when it's another one, or a film's year. */
+const nextCode = (next: BaseItem, item: BaseItem) => joinDots([next.SeriesId !== item.SeriesId && next.SeriesName, episodeCode(next) || yearOf(next)]);
 
 /** A group watching an episode carries on through the rest of the series. */
 async function followingEpisodes(item: BaseItem): Promise<string[]> {
@@ -366,6 +432,8 @@ function WebPlayer(props: {
   position: React.MutableRefObject<number>;
   exit: () => void;
   playItem: (item: BaseItem | null | undefined) => void;
+  /** Go to an episode picked from the list. */
+  playEpisode?: (item: BaseItem) => void;
   /** Switch to another edition's copy of this episode, at this many seconds in. */
   playCopy?: (id: string, seconds: number) => void;
   /** Play this download from the device rather than streaming from the server. */
@@ -393,7 +461,8 @@ function WebPlayer(props: {
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(readVolume);
   const [muted, setMuted] = useState(false);
-  const [rate, setRate] = useState(1);
+  // The last speed chosen. A group plays at one speed.
+  const [rate, setRate] = useState(() => (getTogether().group ? 1 : readRate()));
   const [fullscreen, setFullscreen] = useState(false);
   /** In the iPhone's own full-screen player (see toggleFullscreen). */
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -451,7 +520,7 @@ function WebPlayer(props: {
         reachedStart.current = false;
         setStream(s);
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Playback failed."));
+      .catch((e) => !cancelled && setError(plainError(e, "Playback failed.")));
     return () => {
       cancelled = true;
     };
@@ -509,6 +578,8 @@ function WebPlayer(props: {
         el.src = stream.url;
       }
       el.volume = volume;
+      // Both: a new source goes back to the default one.
+      el.defaultPlaybackRate = rate;
       el.playbackRate = rate;
       // In a group, the group says when to start.
       if (!syncRef.current) el.play().catch(() => setPlaying(false));
@@ -618,6 +689,9 @@ function WebPlayer(props: {
   const soundSupported = !(stream?.hls && !needsHlsJs()) && typeof AudioContext !== "undefined";
   useAudioEffects(video, sound, soundSupported);
   const subs = useSubtitles({ video, stream, nativeFullscreen, reload, onNotice: notice });
+  const [subtitleStyle, setSubtitleStyle] = useState(readSubtitleStyle);
+  const sleep = useSleep(video);
+  const sleepAtEnd = sleep === "end" && !sync;
 
   // ---- controls visibility --------------------------------------------------------
   const hideTimer = useRef(0);
@@ -805,7 +879,8 @@ function WebPlayer(props: {
     current,
     duration,
     playing,
-    autoplayEnabled: user?.Configuration?.EnableNextEpisodeAutoPlay !== false,
+    // Sleeping at the end of this one: it ends the player rather than moving on.
+    autoplayEnabled: user?.Configuration?.EnableNextEpisodeAutoPlay !== false && !sleepAtEnd,
     playItem: props.playItem,
     exit,
   });
@@ -832,7 +907,8 @@ function WebPlayer(props: {
   useEffect(() => {
     // Not while a skip is being edited: finding its edges means playing through it.
     if (!playing || sync || !reachedStart.current || learning.editor) return;
-    const segment = autoSkipNow(segments, current, autoSkip, { hasNext: Boolean(next), done: autoSkipped.current });
+    // A film's credits always play, also when a playlist goes on after it.
+    const segment = autoSkipNow(segments, current, autoSkip, { hasNext: Boolean(next) && item.Type === "Episode" && !sleepAtEnd, done: autoSkipped.current });
     if (!segment) return;
     autoSkipped.current.add(segment.Id);
     if (segment.Type === "Outro") {
@@ -842,7 +918,7 @@ function WebPlayer(props: {
     seekTo(segment.EndTicks / TICKS_PER_SECOND);
     const watch = { label: "Watch it", run: () => seekTo(segment.StartTicks / TICKS_PER_SECOND) };
     showToast(`Skipped the ${(segment.Label ?? segment.Type).toLowerCase()}`, segment.Source === "learned" ? [watch, { label: "Adjust", run: learning.adjust }] : watch);
-  }, [current, playing, sync, segments, autoSkip, next, upNext, seekTo, learning]);
+  }, [current, playing, sync, segments, autoSkip, next, upNext, seekTo, learning, sleepAtEnd]);
 
   // A group moves on together when its episode ends.
   useEffect(() => {
@@ -855,13 +931,20 @@ function WebPlayer(props: {
 
   // ---- keyboard & remote ----------------------------------------------------------
   const skipEditorKey = useMemo(readSkipEditorKey, []);
+  /** Closed with a key: focus goes back to the button that opened it. */
+  const closeMenu = () => {
+    const buttons = [...(root.current?.querySelectorAll<HTMLElement>(".pc__menu-trigger") ?? [])].filter((b) => b.getClientRects().length > 0);
+    const opener = buttons.find((b) => b.dataset.menu === menu) ?? buttons.find((b) => b.dataset.menu === (menu === "subtitle-style" ? "subtitles" : "more"));
+    setMenu(null);
+    opener?.focus();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.tagName === "INPUT") return;
       if (isBackKey(e)) {
         e.preventDefault();
-        if (menu) setMenu(null);
+        if (menu) closeMenu();
         else if (learning.editor) learning.close();
         else if (document.fullscreenElement && platform !== "tv") document.exitFullscreen();
         else exit();
@@ -873,6 +956,12 @@ function WebPlayer(props: {
         const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as const)[e.key as "ArrowUp"];
         if (moveFocus(dir)) e.preventDefault();
         poke();
+        return;
+      }
+      // In a menu, up and down go through its choices.
+      if (target.closest(".pmenu") && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        moveFocus(e.key === "ArrowUp" ? "up" : "down");
+        e.preventDefault();
         return;
       }
       // Enter activates the focused control; Space always means play/pause, so it can
@@ -919,6 +1008,9 @@ function WebPlayer(props: {
             poke();
             root.current?.querySelector<HTMLElement>(".pc__play")?.focus();
           } else if (video.current) video.current.volume = Math.min(1, Math.max(0, video.current.volume + (e.key === "ArrowUp" ? 0.05 : -0.05)));
+          break;
+        case "?":
+          setMenu(menu === "shortcuts" ? null : "shortcuts");
           break;
         case "f":
           toggleFullscreen();
@@ -994,6 +1086,8 @@ function WebPlayer(props: {
     notice((await copyText(await buildDiagnostics())) ? "Diagnostics copied" : "Couldn't copy here");
   };
 
+  const cueSize = { ["--cue-scale" as string]: subtitleStyle.size };
+
   if (error) {
     return (
       <PlaybackError
@@ -1035,8 +1129,13 @@ function WebPlayer(props: {
 
       {subs.assTrack && stream && <canvas key={`${stream.playSessionId}-${subs.assTrack.index}`} ref={subs.assCanvas} className="player__ass" aria-hidden="true" />}
 
+      {menu === "subtitle-style" && !subs.cueHtml.length && (
+        <div className="player__cues" data-back={subtitleStyle.back} data-colour={subtitleStyle.colour} style={cueSize}>
+          <span className="player__cue">Subtitles look like this.</span>
+        </div>
+      )}
       {subs.cueHtml.length > 0 && (
-        <div className="player__cues" aria-live="off">
+        <div className="player__cues" aria-live="off" data-back={subtitleStyle.back} data-colour={subtitleStyle.colour} style={cueSize}>
           {subs.cueHtml.map((frag, i) => (
             <span
               key={i}
@@ -1079,7 +1178,8 @@ function WebPlayer(props: {
         }
       />
 
-      {skipCard && !upNext.stillWatching && (
+      {/* It shares its corner with the menus; S still works while one is open. */}
+      {skipCard && !menu && !upNext.stillWatching && (
         <SkipCard
           key={skipCard.Id}
           label={skipLabel(skipCard.Type, skipCard.Label)}
@@ -1108,7 +1208,7 @@ function WebPlayer(props: {
             <span className="eyebrow">Paused</span>
             <span className="upnext__title">Are you still watching?</span>
             <span className="upnext__code">
-              Next: {episodeCode(next)} · {nextTitle}
+              Next: {nextCode(next, item)} · {nextTitle}
             </span>
             <div className="upnext__actions">
               <button className="btn btn--primary btn--sm" autoFocus onClick={upNext.keepWatching}>
@@ -1131,12 +1231,12 @@ function WebPlayer(props: {
             <span className="eyebrow">Up next{upNext.countdown !== null ? ` · ${upNext.countdown}s` : ""}</span>
             <span className="upnext__title">{nextTitle}</span>
             <span className="upnext__code">
-              {episodeCode(next)}
+              {nextCode(next, item)}
               {nextIsFiller && <FillerBadge />}
             </span>
             <div className="upnext__actions">
               <button className="btn btn--primary btn--sm" onClick={() => props.playItem(next)} autoFocus>
-                <Icon name="play" size={14} /> Next episode
+                <Icon name="play" size={14} /> {next.Type === "Episode" ? "Next episode" : "Play next"}
                 {platform === "desktop" && <kbd className="kbd">S</kbd>}
               </button>
               <button className="btn btn--ghost btn--sm" onClick={upNext.dismiss}>
@@ -1184,6 +1284,7 @@ function WebPlayer(props: {
         onAudio={selectAudio}
         onSpeed={(r) => {
           setRate(r);
+          if (!sync) saveRate(r);
           if (video.current) video.current.playbackRate = r;
           setMenu(null);
         }}
@@ -1198,6 +1299,16 @@ function WebPlayer(props: {
             return next;
           })
         }
+        subtitleStyle={subtitleStyle}
+        subtitlesOurs={Boolean(subs.textTrack)}
+        onSubtitleStyle={(patch: Partial<SubtitleStyle>) => {
+          const next = { ...subtitleStyle, ...patch };
+          setSubtitleStyle(next);
+          saveSubtitleStyle(next);
+        }}
+        onEpisode={sync || props.offline ? undefined : props.playEpisode}
+        sleep={sync ? null : sleep}
+        onSleep={sync ? undefined : setSleepTimer}
         onPip={document.pictureInPictureEnabled && platform !== "tv" ? () => video.current?.requestPictureInPicture().catch(() => {}) : undefined}
         onFullscreen={toggleFullscreen}
       />

@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { plainError } from "@/api/errors";
 import { getItemFull } from "@/api/jellyfin";
 import { canIdentify, getMetadataEditorInfo, updateItemMetadata } from "@/api/manage";
 import type { BaseItem } from "@/api/types";
@@ -159,7 +160,7 @@ export function MetadataEditor({ item }: { item: BaseItem }) {
   if (full.isError) {
     return (
       <Dialog title="Edit metadata" subtitle={item.Name} wide>
-        <p className="mdialog__error">{full.error instanceof Error ? full.error.message : "Couldn't load this item."}</p>
+        <p className="mdialog__error">{plainError(full.error, "Couldn't load this item.")}</p>
       </Dialog>
     );
   }
@@ -195,7 +196,7 @@ function MetadataForm({ item: loaded, ratings }: { item: Full; ratings: string[]
       showToast("Metadata saved");
       closeDialog();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
+      setError(plainError(e, "Couldn't save."));
       setBusy(false);
     }
   };

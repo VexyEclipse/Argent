@@ -7,6 +7,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { installErrorLogging } from "@/features/diagnostics/log";
 import { hasDownloads } from "@/features/downloads/store";
+import { installImageRecovery } from "@/platform/imageRecovery";
 import { applyReduceMotion } from "@/platform/motion";
 import { App } from "./App";
 import "@/design/tokens.css";
@@ -23,6 +24,9 @@ applyReduceMotion();
 
 // Uncaught errors go into the diagnostics report (Profile → Settings → Help).
 installErrorLogging();
+
+// Pictures that failed while the server couldn't read them come back by themselves.
+installImageRecovery();
 
 const queryClient = new QueryClient({
   defaultOptions: {

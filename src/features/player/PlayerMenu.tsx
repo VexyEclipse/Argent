@@ -1,5 +1,25 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Icon } from "@/components/Icon";
+
+/**
+ * A panel over the player: focus starts on its current choice (else its first button), and a
+ * press anywhere else closes it. Set up once per panel: the player renders several times a
+ * second while it plays, and focus must stay where the viewer moved it.
+ */
+export function useMenuPanel(ref: RefObject<HTMLElement | null>, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const root = ref.current;
+    const buttons = [...(root?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [])].filter((b) => b.getClientRects().length > 0);
+    (root?.querySelector<HTMLElement>("[aria-checked='true'][role='radio']") ?? buttons[0])?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest(".pc__menu-trigger")) close.current();
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [ref]);
+}
 
 export interface MenuOption<T> {
   value: T;
@@ -18,19 +38,10 @@ interface Props<T> {
 
 export function PlayerMenu<T extends string | number>({ title, options, value, onChange, onClose, footer }: Props<T>) {
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const selected = ref.current?.querySelector<HTMLElement>("[aria-checked='true']") ?? ref.current?.querySelector<HTMLElement>("button");
-    selected?.focus({ preventScroll: false });
-    const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest(".pc__menu-trigger")) onClose();
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [onClose]);
+  useMenuPanel(ref, onClose);
 
   return (
-    <div className="pmenu" ref={ref} role="dialog" aria-label={title}>
+    <div className="pmenu" ref={ref} role="dialog" aria-label={title} data-nav-trap>
       <div className="pmenu__title">{title}</div>
       <div className="pmenu__list" role="radiogroup" aria-label={title}>
         {options.map((o) => (

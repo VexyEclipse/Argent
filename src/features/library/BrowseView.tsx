@@ -1,17 +1,29 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { eachFilmOnce, filmGroups } from "@/api/filmCopies";
 import { CARD_FIELDS, getItems, getLegacyFilters, type ItemQuery } from "@/api/jellyfin";
+import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
 import { Icon } from "@/components/Icon";
 import { CardSkeleton, MediaCard } from "@/components/MediaCard";
 import { EmptyState, ErrorState, Spinner } from "@/components/States";
 import { showToast } from "@/components/Toast";
 import { randomFrom } from "@/features/player/shuffle";
+import { usePageTitle } from "@/platform/pageTitle";
 import { usePlatform } from "@/platform/platform";
 import "./library.css";
 
 const PAGE = 60;
 const LETTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
+const letterOf = (name: string) => (/^[a-z]/i.test(name) ? name[0].toUpperCase() : "#");
+
+/** The letters some title starts with. Jellyfin files "The Thing" under T for some and Th for others, so both count. */
+function lettersIn(index: IndexEntry[]): Set<string> {
+  const out = new Set<string>();
+  for (const { name } of index) for (const n of [name, name.replace(/^(the|an?)\s+/i, "")]) out.add(letterOf(n.normalize("NFD")));
+  return out;
+}
 
 export interface SortOption {
   value: string;
@@ -178,9 +190,22 @@ export function BrowseView({
     navigate(`/play/${pick.Id}`);
   };
 
-  const all = items.data?.pages.flatMap((p) => p.Items) ?? [];
-  const total = items.data?.pages[0]?.TotalRecordCount;
   const activeFilterCount = (watched !== "all" ? 1 : 0) + (favourites ? 1 : 0) + genres.length + (decade ? 1 : 0);
+  usePageTitle(title);
+
+  // The library's own list tells which letters lead somewhere, and which films are there twice.
+  const listed = base.includeItemTypes?.some((t) => t === "Movie" || t === "Series") ?? false;
+  const index = useLibraryIndex(listed);
+  const entries = useMemo(() => (index.data ?? []).filter((e) => base.includeItemTypes?.includes(e.type)), [index.data, base.includeItemTypes?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const letters = useMemo(() => (entries.length ? lettersIn(entries) : null), [entries]);
+  const films = useMemo(() => filmGroups(entries), [entries]);
+  const loaded = items.data?.pages.flatMap((p) => p.Items) ?? [];
+  const all = eachFilmOnce(loaded, films);
+  const found = items.data?.pages[0]?.TotalRecordCount;
+  // Each film counted once: across the library when nothing narrows it, else as far as it's loaded.
+  const everything = !base.parentId && queryKey[1] === "all" && !activeFilterCount && !q && !letter;
+  const extra = everything ? films.size - new Set(films.values()).size : loaded.length - all.length;
+  const total = found === undefined ? undefined : found - extra;
   const showLetters = sortKey === "name" && platform !== "mobile" && !q;
 
   return (
@@ -328,12 +353,19 @@ export function BrowseView({
 
       <div className={`browse__body ${showLetters ? "has-letters" : ""}`}>
         {showLetters && (
-          <nav className="letters" aria-label="Jump to letter">
-            <button className={!letter ? "is-active" : ""} onClick={() => update({ letter: null })}>
+          <nav className="letters" aria-label="Show titles starting with">
+            <button className={!letter ? "is-active" : ""} aria-pressed={!letter} onClick={() => update({ letter: null })}>
               All
             </button>
             {LETTERS.map((l) => (
-              <button key={l} className={letter === l ? "is-active" : ""} onClick={() => update({ letter: letter === l ? null : l })}>
+              <button
+                key={l}
+                className={letter === l ? "is-active" : ""}
+                aria-pressed={letter === l}
+                aria-label={l === "#" ? "Numbers and symbols" : l}
+                disabled={Boolean(letters && !letters.has(l) && letter !== l)}
+                onClick={() => update({ letter: letter === l ? null : l })}
+              >
                 {l}
               </button>
             ))}

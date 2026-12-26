@@ -222,10 +222,14 @@ html[data-platform="mobile"] .xsheet__body {
   margin-top: -56px;
   padding: 0 var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-bottom));
 }
+html[data-platform="mobile"] .xsheet__body:not(:has(.xsheet__poster)) {
+  grid-template-columns: minmax(0, 1fr);
+}
 html[data-platform="mobile"] .xsheet__text {
   display: contents;
 }
 html[data-platform="mobile"] .xsheet__tag {
+  justify-self: start;
   margin-top: 46px;
 }
 html[data-platform="mobile"] .xsheet__tag ~ * {

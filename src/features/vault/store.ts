@@ -39,7 +39,7 @@ const CHECK_EVERY = 6 * 60 * 60_000;
 /** The first check waits until the home page has loaded. */
 const FIRST_CHECK_AFTER = 20_000;
 
-export const VAULT_PATH = "/profile?tab=settings#settings-vault";
+export const VAULT_PATH = "/vault";
 
 const storageKey = (userId: string) => `argent.vault.${userId}`;
 const metaKey = (userId: string) => `argent.vault-meta.${userId}`;

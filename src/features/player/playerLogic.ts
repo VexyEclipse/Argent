@@ -86,6 +86,15 @@ export function autoSkipNow(
   return undefined;
 }
 
+/** The chapter a time falls in, by its place in the list (-1 without any). */
+export function chapterIndexAt(chapters: BaseItem["Chapters"], seconds: number): number {
+  let at = -1;
+  chapters?.forEach((c, i) => {
+    if (c.StartPositionTicks / 10_000_000 <= seconds) at = i;
+  });
+  return at;
+}
+
 /**
  * Page Up: where the next chapter starts, or nothing at the last chapter or without any.
  * The second's margin keeps a seek that lands just short of a chapter from finding it again.

@@ -68,6 +68,9 @@ export function landscapeImage(item: BaseItem, width = 640): ImageRef | null {
   return posterImage(item, width);
 }
 
+/** For a name written over the picture: the backdrop first, as a Thumb often has the title printed on it. */
+export const plainImage = (item: BaseItem, width = 640): ImageRef | null => backdropImage(item, width) ?? landscapeImage(item, width);
+
 export function personImage(person: { Id: string; PrimaryImageTag?: string }, width = 240): string | null {
   if (!person.PrimaryImageTag) return null;
   return client().imageUrl(person.Id, "Primary", { tag: person.PrimaryImageTag, maxWidth: width, quality: 85 });

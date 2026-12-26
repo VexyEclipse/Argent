@@ -12,6 +12,7 @@ const updater = require("./updater.cjs");
 const tray = require("./tray.cjs");
 const mpv = require("./mpv.cjs");
 const cast = require("./cast.cjs");
+const seerr = require("./seerr.cjs");
 
 // `npm run desktop:dev` loads the Vite dev server instead of the built files.
 const DEV_URL = process.argv.includes("--dev") ? process.env.ARGENT_DEV_URL || "http://localhost:5173" : null;
@@ -222,6 +223,11 @@ ipcMain.handle("cast:status", (e, id) => {
 ipcMain.handle("cast:stop", (e, id) => {
   if (!fromApp(e) || !castId(id)) throw new Error("Invalid request");
   return cast.stop(id);
+});
+// Requests through Jellyseerr, which a web page can't call (electron/seerr.cjs).
+ipcMain.handle("seerr", (e, request) => {
+  if (!fromApp(e)) throw new Error("Invalid request");
+  return seerr.call(request);
 });
 cast.events.on("devices", (devices) => mainWindow?.webContents.send("cast:devices", devices));
 cast.events.on("message", (message) => mainWindow?.webContents.send("cast:message", message));

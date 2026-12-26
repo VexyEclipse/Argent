@@ -125,7 +125,10 @@ export function isTvEntry(json: unknown): boolean {
   return Boolean(d && d.type === "TV");
 }
 
-type Ep = Pick<BaseItem, "Id" | "IndexNumber" | "ParentIndexNumber" | "LocationType">;
+type Ep = Pick<BaseItem, "Id" | "IndexNumber" | "ParentIndexNumber" | "LocationType" | "SeparateFile" | "OtherSeries" | "NumberFromFile">;
+
+/** In a season, by a number that's its own: not a film's or a sister show's that an episode has too, nor one read off a file name. */
+const counts = (e: Ep) => (e.ParentIndexNumber ?? 1) !== 0 && e.IndexNumber !== undefined && !e.SeparateFile && !e.OtherSeries && !e.NumberFromFile;
 
 /**
  * Running episode numbers (1, 2, 3… across seasons), as MyAnimeList counts. A season
@@ -136,8 +139,7 @@ export function absoluteNumbers(episodes: Ep[]): Map<string, number> {
   const bySeason = new Map<number, number>();
   for (const e of episodes) {
     const s = e.ParentIndexNumber ?? 1;
-    if (s === 0 || e.IndexNumber === undefined) continue;
-    bySeason.set(s, Math.max(bySeason.get(s) ?? 0, e.IndexNumber));
+    if (counts(e)) bySeason.set(s, Math.max(bySeason.get(s) ?? 0, e.IndexNumber!));
   }
   const offsets = new Map<number, number>();
   let total = 0;
@@ -148,8 +150,7 @@ export function absoluteNumbers(episodes: Ep[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const e of episodes) {
     const s = e.ParentIndexNumber ?? 1;
-    if (s === 0 || e.IndexNumber === undefined || !offsets.has(s)) continue;
-    out.set(e.Id, offsets.get(s)! + e.IndexNumber);
+    if (counts(e)) out.set(e.Id, offsets.get(s)! + e.IndexNumber!);
   }
   return out;
 }

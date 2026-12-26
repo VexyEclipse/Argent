@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/Button";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { closeDialog } from "./store";
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
 
 /** The frame every management dialog shares. */
 export function Dialog({ title, subtitle, children, footer, wide, busy }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) {
@@ -29,7 +32,7 @@ export function Dialog({ title, subtitle, children, footer, wide, busy }: Props)
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && closeDialog()} data-nav-trap>
-      <div className={`modal mdialog ${wide ? "mdialog--wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={box} tabIndex={-1} className={`modal mdialog ${wide ? "mdialog--wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="mdialog__head">
           <div className="mdialog__titles">
             <h2 className="modal__title">{title}</h2>

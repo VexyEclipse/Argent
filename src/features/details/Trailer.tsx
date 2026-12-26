@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BaseItem } from "@/api/types";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { localTrailerUrl } from "@/features/mediabar/trailers";
 import { selectTrailerVideoId, MEDIABAR_ALT_TERMS } from "./trailerPick";
 
@@ -14,6 +15,8 @@ export function useTrailer(item: BaseItem): Trailer | null {
 
 export function TrailerModal({ trailer, title, onClose }: { trailer: Trailer; title: string; onClose: () => void }) {
   const [src, setSrc] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
 
   useEffect(() => {
     if (trailer.kind === "local") localTrailerUrl(trailer.itemId).then(setSrc);
@@ -30,7 +33,16 @@ export function TrailerModal({ trailer, title, onClose }: { trailer: Trailer; ti
   }, [onClose]);
 
   return (
-    <div className="modal-backdrop trailer-modal" onClick={onClose} role="dialog" aria-label={`${title} trailer`} data-nav-trap>
+    <div
+      ref={box}
+      tabIndex={-1}
+      className="modal-backdrop trailer-modal"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} trailer`}
+      data-nav-trap
+    >
       <div className="trailer-modal__frame" onClick={(e) => e.stopPropagation()}>
         {trailer.kind === "youtube" ? (
           <iframe

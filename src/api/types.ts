@@ -168,6 +168,8 @@ export interface BaseItem {
   ParentIndexNumber?: number;
   CollectionType?: string;
   MediaType?: string;
+  /** In a playlist: how this entry is named when it's moved or taken out. */
+  PlaylistItemId?: string;
   MediaSources?: MediaSource[];
   MediaStreams?: MediaStream[];
   RemoteTrailers?: ExternalUrl[];
@@ -189,6 +191,14 @@ export interface BaseItem {
   SeasonFromFolder?: boolean;
   /** Argent's own: in a folder you said isn't an edition, so it's nobody's copy. */
   SeparateFolder?: boolean;
+  /** Argent's own: shares an episode's number but not its length (a film, an OVA), so it's an episode of its own. */
+  SeparateFile?: boolean;
+  /** Argent's own: shares the numbers of a season's episodes, but its file says it's another season or show (see api/otherSeries.ts). */
+  OtherSeries?: boolean;
+  /** Argent's own: Jellyfin has no number for it, and this one is a reading of its file's name (see api/sameEpisode.ts). */
+  NumberFromFile?: boolean;
+  /** Argent's own: samples and creditless openings that took this episode's number (see api/sameEpisode.ts). */
+  Clips?: BaseItem[];
   /** Argent's own: the copy whose picture this episode shows, when it has none itself. */
   PrimaryImageItemId?: string;
   /** Argent's own: the title shown came from another copy (this one has only a file name). */

@@ -12,13 +12,17 @@ import { useDownloadsRunner } from "@/features/downloads/store";
 // Everything past the home page loads on demand.
 const BrowsePage = lazy(() => import("@/features/library/BrowsePage"));
 const CollectionsPage = lazy(() => import("@/features/library/CollectionsPage"));
+const PlaylistsPage = lazy(() => import("@/features/playlists/PlaylistsPage"));
+const AttentionPage = lazy(() => import("@/features/attention/AttentionPage"));
 const LibraryPage = lazy(() => import("@/features/library/LibraryPage"));
 const GenrePage = lazy(() => import("@/features/library/GenrePage"));
+const StudioPage = lazy(() => import("@/features/library/StudioPage"));
 const DetailsPage = lazy(() => import("@/features/details/DetailsPage"));
 const PersonPage = lazy(() => import("@/features/details/PersonPage"));
 const SearchPage = lazy(() => import("@/features/search/SearchPage"));
 const PlayerPage = lazy(() => import("@/features/player/PlayerPage"));
 const ProfilePage = lazy(() => import("@/features/profile/ProfilePage"));
+const VaultPage = lazy(() => import("@/features/vault/VaultPage"));
 const WatchlistPage = lazy(() => import("@/features/watchlist/WatchlistPage"));
 const TogetherPage = lazy(() => import("@/features/together/TogetherPage"));
 const TrendingPage = lazy(() => import("@/features/trending/TrendingPage"));
@@ -73,13 +77,17 @@ export function App() {
           <Route path="anime" element={<BrowsePage kind="Anime" />} />
           <Route path="collections" element={<CollectionsPage />} />
           <Route path="watchlist" element={<WatchlistPage />} />
+          <Route path="playlists" element={<PlaylistsPage />} />
+          <Route path="attention" element={<AttentionPage />} />
           <Route path="library/:id" element={<LibraryPage />} />
           <Route path="genre/:id" element={<GenrePage />} />
+          <Route path="studio/:id" element={<StudioPage />} />
           <Route path="details/:id" element={<DetailsPage />} />
           <Route path="person/:id" element={<PersonPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="trending" element={<TrendingPage />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="vault" element={<VaultPage />} />
           <Route path="together" element={<TogetherPage />} />
           <Route path="downloads" element={<DownloadsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

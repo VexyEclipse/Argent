@@ -2,6 +2,8 @@
 // recommendations, or (episode shuffle) the next random episode of a series.
 
 import { getEpisodes, getItems, type ItemQuery } from "@/api/jellyfin";
+import { pathOf } from "@/api/fileNames";
+import { namedAsExtra } from "@/api/sameEpisode";
 import type { BaseItem } from "@/api/types";
 
 const HISTORY_KEY = "argent.shuffleHistory";
@@ -49,7 +51,7 @@ function writeHistory(seriesId: string, ids: string[]) {
 
 /** A random episode that hasn't come up yet this shuffle (until most of the series has). */
 export function pickEpisode(episodes: BaseItem[], played: string[], current?: string, random = Math.random): BaseItem | null {
-  const real = episodes.filter((e) => e.LocationType !== "Virtual" && e.Id !== current);
+  const real = episodes.filter((e) => e.LocationType !== "Virtual" && e.Id !== current && !namedAsExtra(pathOf(e)));
   if (!real.length) return null;
   const seen = new Set(played);
   const fresh = real.filter((e) => !seen.has(e.Id));

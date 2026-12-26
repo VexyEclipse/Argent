@@ -360,14 +360,15 @@ export function moveFocus(dir: Direction): boolean {
   const horizontal = dir === "left" || dir === "right";
   const row = current.closest<HTMLElement>("[data-nav-row]");
   const pool = row && horizontal ? row : scope;
-  // Up and down go from row to row, past a card's own small buttons (remove, remind),
-  // which stay reachable when there's nowhere else to go that way.
-  const card = horizontal ? null : current.closest(".card");
+  // Moves go from card to card, past a card's own small buttons (remind), which stay
+  // reachable when there's nowhere else to go that way. What they do is also in the card's
+  // menu (hold OK) or on its page.
+  const card = current.closest(".card");
   // The rail is entered sideways only: up from the top of a page isn't a way into it.
   const rail = trap ? null : document.querySelector<HTMLElement>(RAIL);
   const inRail = Boolean(rail?.contains(current));
   const offRail = !horizontal && !inRail ? rail : null;
-  let best = nearest(pool, current, dir, card, offRail) ?? (card ? nearest(pool, current, dir, offRail) : null);
+  let best = nearest(pool, current, dir, card, offRail) ?? (card && dir !== "left" ? nearest(pool, current, dir, offRail) : null);
   // Left with nothing further that way (a row's first card, a page's left edge) opens the
   // rail, on the page you're on.
   if (dir === "left" && rail && !inRail && (!best || rail.contains(best))) best = railEntry(rail, current);

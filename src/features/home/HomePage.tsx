@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { episodeKey } from "@/api/duplicates";
+import { eachFilmOnce, useFilmGroups } from "@/api/filmCopies";
+import { formatRuntime, joinDots } from "@/api/format";
 import { editionSettingsOf } from "@/api/editionSettings";
 import { CARD_FIELDS, getItems, getNextUp, getResume } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
@@ -20,18 +22,27 @@ import { isFinished, useWatchlistItems } from "@/features/watchlist/useWatchlist
 import { pickSomething } from "@/features/player/shuffle";
 import { TopTenRow } from "@/features/trending/TopTenRow";
 import { TvSpotlight } from "@/features/previews/Previews";
+import { usePageTitle } from "@/platform/pageTitle";
 import { GenreRow } from "./GenreRow";
+import { canLead, LeadCard } from "./LeadCard";
 import { clearResumePoint, useHiddenNextUp } from "./hidden";
+import { useHomeRows } from "./useHomeRows";
+import type { HomeRowId } from "./rowOrder";
 import "./home.css";
+import "./homeRows.css";
 
 const ROW_IMAGES = ["Primary", "Backdrop", "Thumb", "Logo"];
 
-function useRecentlyAdded() {
+/** `unwatched` leaves out what you've seen (the account's "Hide watched items in Recently Added"). */
+function useRecentlyAdded(unwatched: boolean, enabled: boolean) {
+  const isPlayed = unwatched ? false : undefined;
   return useQuery({
-    queryKey: ["home", "recent"],
+    enabled,
+    queryKey: ["home", "recent", unwatched],
     queryFn: async () => {
       const [movies, series] = await Promise.all([
         getItems({
+          isPlayed,
           includeItemTypes: ["Movie"],
           recursive: true,
           sortBy: ["DateCreated"],
@@ -41,6 +52,7 @@ function useRecentlyAdded() {
           enableImageTypes: ROW_IMAGES,
         }),
         getItems({
+          isPlayed,
           includeItemTypes: ["Series"],
           recursive: true,
           sortBy: ["DateLastContentAdded"],
@@ -84,8 +96,9 @@ function useLibraryRow(key: string, types: string[], parents: string[] | null, e
   });
 }
 
-function useCollections() {
+function useCollections(enabled: boolean) {
   return useQuery({
+    enabled,
     queryKey: ["home", "collections"],
     queryFn: () =>
       getItems({
@@ -116,6 +129,12 @@ function useImpressions(picks: UiPick[] | undefined) {
     );
     return () => window.clearTimeout(t);
   }, [picks, user]);
+}
+
+/** "42m left": what's still to watch of something started. */
+function timeLeft(item: BaseItem): string | undefined {
+  const left = formatRuntime((item.RunTimeTicks ?? 0) - (item.UserData?.PlaybackPositionTicks ?? 0));
+  return left ? `${left} left` : undefined;
 }
 
 /** The rows built along with the page: more than can show under the hero on any screen. */
@@ -158,23 +177,25 @@ function Rows({ children }: { children: ReactNode[] }) {
 }
 
 export function HomePage() {
+  usePageTitle("Home");
   const { user } = useAuth();
   const [ambient, setAmbient] = useState<string | null>(null);
+  const { order, isShown } = useHomeRows();
   const resume = useQuery({ queryKey: ["home", "resume"], queryFn: () => getResume(20).then((r) => r.Items), staleTime: 30_000 });
   const nextUp = useQuery({ queryKey: ["home", "nextup"], queryFn: () => getNextUp({ limit: 20 }).then((r) => r.Items), staleTime: 30_000 });
-  const recent = useRecentlyAdded();
+  const recent = useRecentlyAdded(Boolean(user?.Configuration?.HidePlayedInLatest), isShown("recent"));
   const groups = useLibraryGroups();
   const hasAnime = groups.anime.length > 0;
-  const movies = useLibraryRow("movies", ["Movie"], null);
+  const movies = useLibraryRow("movies", ["Movie"], null, isShown("movies"));
   // With an anime library present, Series means the other TV libraries.
-  const series = useLibraryRow("series", ["Series"], hasAnime ? groups.series.map((l) => l.Id) : null, !groups.isPending);
+  const series = useLibraryRow("series", ["Series"], hasAnime ? groups.series.map((l) => l.Id) : null, !groups.isPending && isShown("series"));
   const anime = useLibraryRow(
     "anime",
     ["Series", "Movie"],
     groups.anime.map((l) => l.Id),
-    hasAnime,
+    hasAnime && isShown("anime"),
   );
-  const collections = useCollections();
+  const collections = useCollections(isShown("collections"));
   const recs = useRecommendations();
   const comingUp = useComingUp();
   const watchlist = useWatchlistItems();
@@ -224,7 +245,7 @@ export function HomePage() {
   const removeFromNextUp = useCallback(
     (item: BaseItem) => {
       hiddenNextUp.hide(item);
-      showToast(`Removed ${item.SeriesName ?? item.Name} from Next Up`, { label: "Undo", run: () => hiddenNextUp.unhide(item) });
+      showToast(`Removed ${item.SeriesName ?? item.Name} from Continue Watching`, { label: "Undo", run: () => hiddenNextUp.unhide(item) });
     },
     [hiddenNextUp],
   );
@@ -247,8 +268,10 @@ export function HomePage() {
   const renderPersonal = (index: number) => {
     const section = personal[index];
     if (!section) return null;
+    const lead = canLead(section.about) ? section.about : undefined;
     return (
-      <Row key={section.id} title={section.title} eyebrow={section.eyebrow}>
+      <Row key={section.id} title={section.title} eyebrow={section.eyebrow} quiet={Boolean(lead)} className={lead ? "row--led" : undefined}>
+        {lead && <LeadCard key="lead" item={lead} eyebrow={section.eyebrow} />}
         {section.items.map((p) => (
           <PickCard key={p.item.Id} pick={p} onOpen={onOpen} />
         ))}
@@ -260,33 +283,48 @@ export function HomePage() {
   ambientRef.current = setAmbient;
   const onBackdropChange = useCallback((url: string | null) => ambientRef.current(url), []);
 
-  // Every row, in order. The ones with nothing to show drop out.
-  const rows = [
-    (resume.isPending || (resume.data?.length ?? 0) > 0) && (
-      <Row key="resume" title="Continue Watching" variant="landscape" loading={resume.isPending}>
-        {resume.data?.map((item) => (
-          <MediaCard
-            key={item.Id}
-            item={item}
-            variant="landscape"
-            playOnClick
-            noPreview
-            onDismiss={removeFromResume}
-            dismissLabel="Remove from Continue Watching"
-          />
-        ))}
+  // Films kept twice show once, as soon as something has loaded the library's list (Top 10 does).
+  const films = useFilmGroups(false);
+  const once = (items: BaseItem[] | undefined) => eachFilmOnce(items ?? [], films);
+
+  const started = resume.data ?? [];
+  const waiting = resume.isPending || (!started.length && nextUp.isPending);
+
+  // Every row. The ones with nothing to show drop out.
+  const rowFor: Record<HomeRowId, ReactNode> = {
+    // What you left part-way, then the next episode of everything else you're watching.
+    continue: (waiting || started.length + nextUpItems.length > 0) && (
+      <Row key="continue" title="Continue Watching" variant="landscape" loading={waiting}>
+        {[
+          ...started.map((item) => (
+            <MediaCard
+              key={item.Id}
+              item={item}
+              variant="landscape"
+              caption={timeLeft(item)}
+              playOnClick
+              noPreview
+              onDismiss={removeFromResume}
+              dismissLabel="Remove from Continue Watching"
+            />
+          )),
+          ...nextUpItems.map((item) => (
+            <MediaCard
+              key={item.Id}
+              item={item}
+              variant="landscape"
+              caption={joinDots(["Next episode", formatRuntime(item.RunTimeTicks)])}
+              playOnClick
+              noPreview
+              onDismiss={removeFromNextUp}
+              dismissLabel="Remove from Continue Watching"
+            />
+          )),
+        ]}
       </Row>
     ),
 
-    (nextUp.isPending || nextUpItems.length > 0) && (
-      <Row key="next-up" title="Next Up" variant="landscape" loading={nextUp.isPending}>
-        {nextUpItems.map((item) => (
-          <MediaCard key={item.Id} item={item} variant="landscape" playOnClick noPreview onDismiss={removeFromNextUp} dismissLabel="Remove from Next Up" />
-        ))}
-      </Row>
-    ),
-
-    watchlistToWatch.length > 0 && (
+    watchlist: watchlistToWatch.length > 0 && (
       <Row key="watchlist" title="Your Watchlist" seeAllTo="/watchlist">
         {watchlistToWatch.map((item) => (
           <MediaCard key={item.Id} item={item} />
@@ -294,7 +332,7 @@ export function HomePage() {
       </Row>
     ),
 
-    (recs.isLoading || (recs.data?.recommended.length ?? 0) > 0) && (
+    recommended: (recs.isLoading || (recs.data?.recommended.length ?? 0) > 0) && (
       <Row
         key="recommended"
         title="Recommended For You"
@@ -315,81 +353,91 @@ export function HomePage() {
       </Row>
     ),
 
-    (recent.isPending || (recent.data?.length ?? 0) > 0) && (
+    recent: (recent.isPending || (recent.data?.length ?? 0) > 0) && (
       <Row key="recent" title="Recently Added" loading={recent.isPending}>
-        {recent.data?.map((item) => (
+        {once(recent.data).map((item) => (
           <MediaCard key={item.Id} item={item} />
         ))}
       </Row>
     ),
 
-    <TopTenRow key="top-ten" />,
+    "top-ten": <TopTenRow key="top-ten" />,
 
-    comingUp.cards.length > 0 && (
-      <Row key="coming-up" title="Coming Up" eyebrow="New episodes and seasons">
+    "coming-up": comingUp.cards.length > 0 && (
+      <Row key="coming-up" title="Coming Up" className="row--dated">
         {comingUp.cards.map((c) => (
-          <MediaCard key={c.key} item={c.item} subtitle={c.subtitle} noPlay={c.external} remind />
+          <MediaCard key={c.key} item={c.item} caption={c.when} subtitle={c.what} noPlay={c.external} remind />
         ))}
       </Row>
     ),
 
-    renderPersonal(0),
+    "personal-1": renderPersonal(0),
 
-    hasAnime && (anime.isPending || (anime.data?.length ?? 0) > 0) && (
-      <Row key="anime" title="Your Anime" seeAllTo="/anime" loading={anime.isPending}>
+    anime: hasAnime && (anime.isPending || (anime.data?.length ?? 0) > 0) && (
+      <Row key="anime" title="Your Anime" seeAllTo="/anime" loading={anime.isPending} className="row--shelf">
         {anime.data?.map((item) => (
           <MediaCard key={item.Id} item={item} />
         ))}
       </Row>
     ),
 
-    (series.isPending || (series.data?.length ?? 0) > 0) && (
-      <Row key="series" title="Your Series" seeAllTo="/series" loading={series.isPending}>
+    series: (series.isPending || (series.data?.length ?? 0) > 0) && (
+      <Row key="series" title="Your Series" seeAllTo="/series" loading={series.isPending} className="row--shelf">
         {series.data?.map((item) => (
           <MediaCard key={item.Id} item={item} />
         ))}
       </Row>
     ),
 
-    (movies.isPending || (movies.data?.length ?? 0) > 0) && (
-      <Row key="movies" title="Your Movies" seeAllTo="/movies" loading={movies.isPending}>
-        {movies.data?.map((item) => (
+    movies: (movies.isPending || (movies.data?.length ?? 0) > 0) && (
+      <Row key="movies" title="Your Movies" seeAllTo="/movies" loading={movies.isPending} className="row--shelf">
+        {once(movies.data).map((item) => (
           <MediaCard key={item.Id} item={item} />
         ))}
       </Row>
     ),
 
-    renderPersonal(1),
+    "personal-2": renderPersonal(1),
 
-    (collections.data?.length ?? 0) > 0 && (
-      <Row key="collections" title="Collections" seeAllTo="/collections">
+    collections: (collections.data?.length ?? 0) > 0 && (
+      <Row key="collections" title="Collections" seeAllTo="/collections" variant="landscape" className="row--compact">
         {collections.data?.map((item) => (
-          <MediaCard key={item.Id} item={item} />
+          <MediaCard key={item.Id} item={item} variant="landscape" />
         ))}
       </Row>
     ),
 
-    (recs.data?.discover.length ?? 0) > 0 && (
-      <Row key="discover" title="Discover" eyebrow="From your library">
+    discover: (recs.data?.discover.length ?? 0) > 0 && (
+      <Row key="discover" title="Discover" eyebrow="From your library" variant="landscape" className="row--wide">
         {recs.data?.discover.map((p) => (
-          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} />
+          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} wide />
         ))}
       </Row>
     ),
 
-    renderPersonal(2),
+    "personal-3": renderPersonal(2),
 
-    <GenreRow key="genres" preferred={recs.data?.topGenres ?? []} counts={recs.data?.genreCounts} />,
-  ].filter(Boolean);
+    genres: <GenreRow key="genres" preferred={recs.data?.topGenres ?? []} counts={recs.data?.genreCounts} />,
+  };
+  const rows = order
+    .filter(isShown)
+    .map((id) => rowFor[id])
+    .filter(Boolean);
 
   return (
     <div className="home">
+      <h1 className="sr-only">Home</h1>
       {ambient && <div className="home__ambient" style={{ backgroundImage: `url("${ambient}")` }} aria-hidden="true" />}
       <MediaBar onBackdropChange={onBackdropChange} />
       <TvSpotlight />
 
       <div className="home__rows">
         <Rows>{rows}</Rows>
+        <div className="home__edit">
+          <Link to="/profile?tab=settings#settings-home">
+            <Icon name="sliders" size={16} /> Choose and arrange these rows
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -401,15 +449,24 @@ function PickCard({
   onOpen,
   onDismiss,
   showReason,
+  wide,
 }: {
   pick: UiPick;
+  /** A wide picture with the name over it. */
+  wide?: boolean;
   onOpen: (i: BaseItem) => void;
   onDismiss?: (i: BaseItem) => void;
   showReason?: boolean;
 }) {
   return (
     <div className={`pick pick--${pick.strength}`} onClickCapture={() => onOpen(pick.item)}>
-      <MediaCard item={pick.item} caption={showReason ? pick.reason.text : undefined} onDismiss={onDismiss} />
+      <MediaCard
+        item={pick.item}
+        variant={wide ? "landscape" : "poster"}
+        plain={wide}
+        caption={showReason ? pick.reason.text : undefined}
+        onDismiss={onDismiss}
+      />
     </div>
   );
 }

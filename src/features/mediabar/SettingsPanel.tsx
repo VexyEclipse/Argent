@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getViews } from "@/api/jellyfin";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import type { MediaBarConfig } from "./config";
 import type { useMediaBarConfig } from "./useMediaBarConfig";
 
@@ -69,6 +70,7 @@ function writeContentMode(value: string, c: MediaBarConfig) {
 export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) {
   const { config, locked, update, reset } = mb;
   const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel);
   const views = useQuery({ queryKey: ["views"], queryFn: getViews, staleTime: 5 * 60_000 });
   const libraries = (views.data?.Items ?? []).filter((v) => !v.CollectionType || ["movies", "tvshows", "mixed", "homevideos"].includes(v.CollectionType));
 
@@ -85,7 +87,6 @@ export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) 
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
-    panel.current?.querySelector<HTMLElement>("button, input")?.focus();
     return () => {
       document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
@@ -95,10 +96,10 @@ export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) 
   const isLocked = (key: string) => locked.has(key) || (key === "contentMode" && (locked.has("maxMovies") || locked.has("maxSeries")));
 
   return (
-    <div className="mb-settings" ref={panel} role="dialog" aria-label="Featured settings" data-nav-trap>
+    <div className="mb-settings" ref={panel} tabIndex={-1} role="dialog" aria-label="Featured settings" data-nav-trap>
       <div className="mb-settings__header">
         <span className="eyebrow">Featured</span>
-        <button className="mb-ctrl" onClick={onClose} aria-label="Close settings">
+        <button className="mb-ctrl" onClick={onClose} aria-label="Close settings" data-autofocus>
           <Icon name="close" size={16} />
         </button>
       </div>

@@ -2,6 +2,7 @@ import { forwardRef, type CSSProperties, type ReactNode } from "react";
 import type { BaseItem } from "@/api/types";
 import { backdropImage, logoImage, posterImage } from "@/api/images";
 import { endsAt, formatRuntime, plainText, seasonCountLabel, yearOf } from "@/api/format";
+import { useArtTone } from "@/components/artTone";
 import { blurHashToDataUrl } from "@/components/blurhash";
 import { Icon } from "@/components/Icon";
 import type { MediaBarConfig } from "./config";
@@ -156,6 +157,7 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
   const logo = logoImage(item, 800);
   const poster = posterImage(item, 400);
   const placeholder = config.useBlurHashPlaceholder ? blurHashToDataUrl(backdrop?.blurHash) : undefined;
+  const tone = useArtTone(backdrop?.blurHash);
   const tagline = item.Taglines?.[0];
   const plot = truncatePlot(plainText(item.Overview), config.maxPlotLength);
   const layout = config.layout;
@@ -259,7 +261,7 @@ export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
       </div>
       {hasTrailer && <div className={`mb-trailer ${withVideo ? "is-visible" : ""}`} ref={trailerHostRef} />}
       {layout === "plate" && <div className="mb-plate" />}
-      <div className="mb-shade" />
+      <div className="mb-shade" style={tone} />
       <div className="mb-content">
         {layout === "marquee" && poster && (
           <div className="mb-poster">

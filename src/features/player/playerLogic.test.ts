@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { MediaSegment } from "@/api/types";
-import { activeCredits, activeSkip, autoSkipNow, missingTrack, skipLabel, nextChapter, shouldAskStillWatching, startTicks, subtitleChange, toggledSubtitle, upNextAt, upNextCardAt, isModifierKey, keyLabel, shortcutProblem } from "./playerLogic";
+import {
+  chapterIndexAt,
+  activeCredits,
+  activeSkip,
+  autoSkipNow,
+  missingTrack,
+  skipLabel,
+  nextChapter,
+  shouldAskStillWatching,
+  startTicks,
+  subtitleChange,
+  toggledSubtitle,
+  upNextAt,
+  upNextCardAt,
+  isModifierKey,
+  keyLabel,
+  shortcutProblem,
+} from "./playerLogic";
 
 const T = 10_000_000;
 const seg = (Type: MediaSegment["Type"], start: number, end: number): MediaSegment => ({ Id: Type, ItemId: "i", Type, StartTicks: start * T, EndTicks: end * T });
@@ -40,6 +57,17 @@ describe("segments", () => {
     expect(upNextAt([], 1400)).toBe(1370);
   });
   it("shows the Up Next card for the last 10 s, after the credits", () => expect(upNextCardAt(1400)).toBe(1390));
+});
+
+describe("chapterIndexAt", () => {
+  const chapters = [0, 600, 1200].map((s) => ({ StartPositionTicks: s * 10_000_000 }));
+  it("finds the chapter a time falls in", () => {
+    expect(chapterIndexAt(chapters, 0)).toBe(0);
+    expect(chapterIndexAt(chapters, 599)).toBe(0);
+    expect(chapterIndexAt(chapters, 600)).toBe(1);
+    expect(chapterIndexAt(chapters, 9000)).toBe(2);
+    expect(chapterIndexAt(undefined, 10)).toBe(-1);
+  });
 });
 
 describe("nextChapter", () => {

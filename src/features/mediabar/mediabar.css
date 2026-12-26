@@ -112,6 +112,27 @@
   pointer-events: none;
 }
 
+/* More under the text when the art there is bright (--bright, 0 to 1: components/artTone.ts). */
+.mb-shade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--bright, 0);
+  background: linear-gradient(
+    90deg,
+    rgb(9 9 10 / 0.7) 0,
+    rgb(9 9 10 / 0.62) var(--mb-read),
+    rgb(9 9 10 / 0.2) calc(var(--mb-read) + 18%),
+    transparent calc(var(--mb-read) + 36%)
+  );
+}
+.mediabar--plate .mb-shade::before {
+  content: none;
+}
+.mediabar--touch .mb-shade::before {
+  background: linear-gradient(0deg, rgb(9 9 10 / 0.7) 0%, rgb(9 9 10 / 0.6) 45%, transparent 75%);
+}
+
 /* ---- content ---- */
 .mb-content {
   position: absolute;
@@ -393,16 +414,25 @@
 /* The dots and buttons sit over the artwork itself, so each carries its own dark glass. */
 .mb-dots {
   display: flex;
-  gap: 8px;
   align-items: center;
   height: 36px;
-  padding: 0 14px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background: rgb(10 10 11 / 0.6);
   border: 1px solid var(--line-2);
   backdrop-filter: blur(10px);
 }
+/* The dot is drawn inside a button as tall as the pill, so it can be hit. */
 .mb-dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width var(--dur) var(--ease-out);
+}
+.mb-dot::before {
+  content: "";
   width: 6px;
   height: 6px;
   border-radius: 6px;
@@ -411,7 +441,13 @@
     width var(--dur) var(--ease-out),
     background-color var(--dur) var(--ease-out);
 }
+.mb-dot:hover::before {
+  background: rgb(255 255 255 / 0.7);
+}
 .mb-dot.is-active {
+  width: 34px;
+}
+.mb-dot.is-active::before {
   width: 22px;
   background: var(--silver-100);
 }
@@ -618,7 +654,13 @@
 }
 .mediabar--touch .mb-dots {
   height: 28px;
-  padding: 0 12px;
+  padding: 0 6px;
+}
+.mediabar--touch .mb-dot {
+  width: 15px;
+}
+.mediabar--touch .mb-dot.is-active {
+  width: 30px;
 }
 .mediabar--touch .mb-buttons {
   position: absolute;

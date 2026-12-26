@@ -31,6 +31,7 @@ export function DownloadButton({ item, size = "lg" }: { item: BaseItem; size?: "
         onClick={() => (record ? navigate("/downloads") : dialog.open([item], item.Type === "Episode" ? `${item.SeriesName ?? ""} · ${item.Name}` : item.Name))}
         aria-label={label}
         title={label}
+        data-label={!record ? "Download" : record.state === "done" ? "Saved" : record.state === "failed" ? "Failed" : `${percentOf(record)}%`}
       />
       {dialog.dialog}
     </>

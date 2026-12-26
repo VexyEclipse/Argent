@@ -1,16 +1,18 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient, type Query } from "@tanstack/react-query";
-import { copyIds } from "@/api/duplicates";
-import { CARD_FIELDS, getEpisodes, getItemFull, getItems, getSeasons } from "@/api/jellyfin";
-import { landscapeImage } from "@/api/images";
+import { copyIds, rowOf } from "@/api/duplicates";
+import { getEpisodes, getItemFull, getSeasons } from "@/api/jellyfin";
+import { backdropImage, landscapeImage, posterImage } from "@/api/images";
 import { episodeCode, formatRuntime, plainText, progressOf, seasonTotal } from "@/api/format";
 import type { BaseItem } from "@/api/types";
+import { useArtTone } from "@/components/artTone";
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
-import { ErrorState, Spinner } from "@/components/States";
+import { EmptyState, ErrorState, Spinner } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import { seriesPlayTarget } from "@/features/player/playback";
 import { shuffleEpisode } from "@/features/player/shuffle";
 import type { RateTarget } from "@/features/ratings/logic";
@@ -25,16 +27,22 @@ import { useFillerIds } from "@/features/filler/store";
 import { DownloadButton } from "@/features/downloads/DownloadButton";
 import { useDownloadDialog } from "@/features/downloads/DownloadDialog";
 import { downloadsSupported } from "@/features/downloads/store";
+import { PlaylistDetails } from "@/features/playlists/PlaylistDetails";
 import { EditionPicker, useEditions } from "./EditionPicker";
 import { Hero } from "./Hero";
-import { CastRow, ExtrasRow, InfoTable, SimilarRow } from "./Sections";
-import { earlierUnwatched } from "./episodes";
+import { CastRow, collectionQuery, CollectionRow, ExtrasRow, InfoTable, SimilarRow } from "./Sections";
+import { SeasonTabs } from "./SeasonTabs";
+import { EpisodeJump } from "./EpisodeJump";
+import { earlierUnwatched, partHeadings } from "./episodes";
+import { LONG_SHOW } from "./jump";
 import { useBulkPlayed } from "./useItemActions";
 import "./details.css";
 
 export default function DetailsPage() {
   const { id = "" } = useParams();
   const item = useQuery({ queryKey: ["item", id], queryFn: () => getItemFull(id), staleTime: 30_000 });
+  const shown = item.data;
+  usePageTitle(shown && (shown.Type === "Episode" ? `${shown.SeriesName}: ${shown.Name}` : shown.Name));
 
   if (item.isPending) return <Spinner />;
   if (item.isError)
@@ -54,6 +62,8 @@ export default function DetailsPage() {
       return <EpisodeDetails item={data} />;
     case "BoxSet":
       return <CollectionDetails item={data} />;
+    case "Playlist":
+      return <PlaylistDetails key={data.Id} item={data} />;
     case "Person":
       return <Navigate to={`/person/${data.Id}`} replace />;
     default:
@@ -61,17 +71,28 @@ export default function DetailsPage() {
   }
 }
 
+/** A title's page, with a cast of its artwork's colour in the background. */
+function Tinted({ item, children }: { item: BaseItem; children: ReactNode }) {
+  const tone = useArtTone((backdropImage(item) ?? posterImage(item))?.blurHash);
+  return (
+    <div className={`details ${"--art-tint" in tone ? "is-tinted" : ""}`} style={tone}>
+      {children}
+    </div>
+  );
+}
+
 function MovieDetails({ item }: { item: BaseItem }) {
   return (
-    <div className="details">
+    <Tinted item={item}>
       <Hero item={item} />
       <div className="details__body">
+        <CollectionRow item={item} />
         <CastRow people={item.People} />
         <ExtrasRow item={item} />
         <SimilarRow item={item} />
         <InfoTable item={item} />
       </div>
-    </div>
+    </Tinted>
   );
 }
 
@@ -103,6 +124,13 @@ function SeriesDetails({ item }: { item: BaseItem }) {
     const real = episodes.filter((e) => e.LocationType !== "Virtual");
     if (real.length) downloadDialog.open(real, `${item.Name} · ${season.Name}`);
   };
+  // "Go to episode": its season opens, and the list brings it into view once it's there.
+  const [goTo, setGoTo] = useState<string>();
+  const goToEpisode = (episode: BaseItem) => {
+    const season = seasonList.find((s) => s.Id === episode.SeasonId) ?? seasonList.find((s) => s.IndexNumber === episode.ParentIndexNumber);
+    if (season && season.Id !== selectedId) setParams({ season: season.Id }, { replace: true, preventScrollReset: true });
+    setGoTo(episode.Id);
+  };
   const seasonTarget = (s: BaseItem): RateTarget => ({
     id: s.Id,
     name: `${item.Name} · ${s.Name}`,
@@ -111,7 +139,6 @@ function SeriesDetails({ item }: { item: BaseItem }) {
     seasonNumber: s.IndexNumber,
   });
   const selectedSeason = seasonList.find((s) => s.Id === selectedId);
-  const { isAdmin } = useAuth();
   // Right-clicking a season tab opens the same menu as an episode: edit, refresh, delete…
   // plus what the season buttons do.
   const seasonMenu = (s: BaseItem, e: MouseEvent) => {
@@ -131,7 +158,7 @@ function SeriesDetails({ item }: { item: BaseItem }) {
   };
 
   return (
-    <div className="details">
+    <Tinted item={item}>
       <Hero
         item={item}
         seasonCount={seasons.data ? seasonTotal(seasonList) : undefined}
@@ -141,7 +168,7 @@ function SeriesDetails({ item }: { item: BaseItem }) {
         }
         extraActions={
           (item.RecursiveItemCount ?? 2) > 1 && (
-            <Button variant="icon" size="lg" icon="shuffle" onClick={shuffle} aria-label="Shuffle episodes" title="Shuffle episodes" />
+            <Button variant="icon" size="lg" icon="shuffle" onClick={shuffle} aria-label="Shuffle episodes" title="Shuffle episodes" data-label="Shuffle" />
           )
         }
       >
@@ -155,57 +182,77 @@ function SeriesDetails({ item }: { item: BaseItem }) {
 
       <div className="details__body">
         <SeasonScores series={item} seasons={seasonList} onRate={(s) => rateDialog.open(seasonTarget(s))} />
+        {seasons.isPending && (
+          // Holds the episodes' place, so the cast doesn't jump down when they arrive.
+          <section className="seasons" aria-label="Loading episodes" aria-busy="true">
+            <span className="seasons__placeholder skeleton" />
+            <EpisodeSkeletons />
+          </section>
+        )}
+        {seasons.isError && !seasons.data && (
+          <section className="seasons">
+            <ErrorState error={seasons.error} title="Couldn't load the episodes" onRetry={() => seasons.refetch()} />
+          </section>
+        )}
         {seasonList.length > 0 && (
           <section className="seasons">
-            <div className="seasons__tabs" role="tablist" aria-label="Seasons" data-nav-row>
-              {seasonList.map((s) => {
-                const watched = s.UserData?.Played;
-                const score = ratings.ratings[s.Id]?.stars;
-                return (
-                  <button
-                    key={s.Id}
-                    role="tab"
-                    aria-selected={s.Id === selectedId}
-                    className={`seasons__tab ${s.Id === selectedId ? "is-active" : ""}`}
-                    onClick={() => setParams({ season: s.Id }, { replace: true, preventScrollReset: true })}
-                    onContextMenu={isAdmin ? (e) => seasonMenu(s, e) : undefined}
-                  >
-                    {s.Name}
-                    {score ? (
-                      <span className="seasons__score">
-                        <Icon name="star" size={11} />
-                        {score}
-                      </span>
-                    ) : (
-                      watched && <Icon name="check" size={13} />
-                    )}
-                  </button>
-                );
-              })}
+            <header className="seasons__head">
+              <h2 className="row__title">Episodes</h2>
+              {(item.RecursiveItemCount ?? 0) >= LONG_SHOW && <EpisodeJump seriesId={item.Id} season={selectedSeason?.IndexNumber} onPick={goToEpisode} />}
               {selectedSeason && (
-                <button
-                  className="seasons__tab seasons__action"
-                  onClick={() => bulk.mutate({ ids: [selectedSeason.Id], value: !selectedSeason.UserData?.Played })}
-                  disabled={bulk.isPending}
-                >
-                  <Icon name={selectedSeason.UserData?.Played ? "eye" : "checkAll"} size={15} />
-                  {selectedSeason.UserData?.Played ? "Mark season unwatched" : "Mark season watched"}
-                </button>
+                <div className="seasons__actions" role="group" aria-label={selectedSeason.Name} data-nav-row>
+                  <button
+                    className="chip"
+                    onClick={() =>
+                      bulk.mutate({
+                        ids: [selectedSeason.Id],
+                        folders: [selectedSeason.Id],
+                        what: selectedSeason.Name,
+                        value: !selectedSeason.UserData?.Played,
+                      })
+                    }
+                    disabled={bulk.isPending}
+                  >
+                    <Icon name={selectedSeason.UserData?.Played ? "eye" : "checkAll"} size={15} />
+                    {selectedSeason.UserData?.Played ? "Mark unwatched" : "Mark watched"}
+                  </button>
+                  {downloadsSupported() && (
+                    <button className="chip" onClick={() => downloadSeason(selectedSeason)}>
+                      <Icon name="download" size={15} />
+                      Download
+                    </button>
+                  )}
+                  {(selectedSeason.IndexNumber ?? 0) > 0 && (
+                    <button className="chip" onClick={() => rateDialog.open(seasonTarget(selectedSeason))}>
+                      <Icon name={ratings.ratings[selectedSeason.Id] ? "star" : "starOutline"} size={15} />
+                      {ratings.ratings[selectedSeason.Id] ? "Change score" : "Rate"}
+                    </button>
+                  )}
+                </div>
               )}
-              {selectedSeason && downloadsSupported() && (
-                <button className="seasons__tab seasons__action" onClick={() => downloadSeason(selectedSeason)}>
-                  <Icon name="download" size={15} />
-                  Download season
-                </button>
-              )}
-              {selectedSeason && (selectedSeason.IndexNumber ?? 0) > 0 && (
-                <button className="seasons__tab seasons__rate" onClick={() => rateDialog.open(seasonTarget(selectedSeason))}>
-                  <Icon name="star" size={14} />
-                  {ratings.ratings[selectedSeason.Id] ? "Change season score" : "Rate this season"}
-                </button>
-              )}
-            </div>
-            {selectedId && <EpisodeList seriesId={item.Id} seasonId={selectedId} highlightId={nextUp.data?.Id} seriesIds={item.ProviderIds} />}
+            </header>
+            <SeasonTabs
+              seasons={seasonList}
+              selectedId={selectedId}
+              scoreOf={(id) => ratings.ratings[id]?.stars}
+              onSelect={(id) => {
+                setGoTo(undefined);
+                setParams({ season: id }, { replace: true, preventScrollReset: true });
+              }}
+              onMenu={seasonMenu}
+            />
+            {selectedId && (
+              <div id="season-episodes" role="tabpanel" aria-label={selectedSeason?.Name}>
+                <EpisodeList
+                  seriesId={item.Id}
+                  seasonId={selectedId}
+                  highlightId={nextUp.data?.Id}
+                  seriesIds={item.ProviderIds}
+                  goTo={goTo}
+                  onArrived={() => setGoTo(undefined)}
+                />
+              </div>
+            )}
           </section>
         )}
         <CastRow people={item.People} />
@@ -215,7 +262,7 @@ function SeriesDetails({ item }: { item: BaseItem }) {
       </div>
       {rateDialog.dialog}
       {downloadDialog.dialog}
-    </div>
+    </Tinted>
   );
 }
 
@@ -258,17 +305,41 @@ function SeasonScores({ series, seasons, onRate }: { series: BaseItem; seasons: 
   );
 }
 
+/** Stands in for the episodes while they load. */
+function EpisodeSkeletons() {
+  return (
+    <div className="episodes" aria-hidden="true">
+      {Array.from({ length: 5 }, (_, i) => (
+        <div className="episode" key={i}>
+          <span className="episode__thumb skeleton" />
+          <div className="episode__text">
+            <span className="skeleton" style={{ height: 18, width: "46%" }} />
+            <span className="skeleton" style={{ height: 12, width: "28%" }} />
+            <span className="skeleton" style={{ height: 12, width: "88%", marginTop: 6 }} />
+            <span className="skeleton" style={{ height: 12, width: "72%" }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function EpisodeList({
   seriesId,
   seasonId,
   highlightId,
   seriesIds,
+  goTo,
+  onArrived,
 }: {
   seriesId: string;
   seasonId: string;
   highlightId?: string;
   /** The show's provider ids, to notice when it's been re-identified (its episode stills are fetched again). */
   seriesIds?: Record<string, string>;
+  /** An episode asked for: scrolled to, and given the focus, once it's in the list. */
+  goTo?: string;
+  onArrived?: () => void;
 }) {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
@@ -288,6 +359,20 @@ function EpisodeList({
   const names = useEpisodeNames(seriesId);
   const stills = useEpisodeStills(seriesId, episodes.data, seriesIds);
 
+  const [found, setFound] = useState<string>();
+  const arrived = useRef(onArrived);
+  arrived.current = onArrived;
+  const wanted = goTo && !episodes.isPlaceholderData ? rowOf(episodes.data ?? [], goTo)?.Id : undefined;
+  useEffect(() => {
+    if (!wanted) return;
+    const row = document.getElementById(`ep-${wanted}`);
+    if (!row) return;
+    row.scrollIntoView({ block: "center", behavior: "instant" });
+    row.querySelector<HTMLElement>("[data-nav-entry]")?.focus({ preventScroll: true });
+    setFound(wanted);
+    arrived.current?.();
+  }, [wanted]);
+
   const toggleEpisode = async (ep: BaseItem) => {
     const value = !ep.UserData?.Played;
     // Every copy of the episode, so a hidden duplicate doesn't stay "next".
@@ -301,8 +386,10 @@ function EpisodeList({
     if (earlier.length) setOffer({ episodeId: ep.Id, ids: earlier.flatMap(copyIds), count: earlier.length });
   };
 
-  if (episodes.isPending) return <Spinner />;
+  if (episodes.isPending) return <EpisodeSkeletons />;
+  if (episodes.isError && !episodes.data) return <ErrorState error={episodes.error} title="Couldn't load the episodes" onRetry={() => episodes.refetch()} />;
   if (!episodes.data?.length) return <p className="muted">No episodes in this season.</p>;
+  const headings = partHeadings(episodes.data);
 
   return (
     <>
@@ -315,20 +402,22 @@ function EpisodeList({
       {episodes.data.map((ep) => {
         const progress = progressOf(ep);
         const played = ep.UserData?.Played;
+        const heading = headings.get(ep.Id);
         return (
+          <Fragment key={ep.Id}>
+          {heading && (
+            <li className="episodes__part">
+              <h3>{heading}</h3>
+            </li>
+          )}
           <li
-            key={ep.Id}
             id={`ep-${ep.Id}`}
-            className={`episode ${ep.Id === highlightId ? "is-next" : ""}`}
+            className={`episode ${ep.Id === highlightId ? "is-next" : ""} ${ep.Id === found ? "is-found" : ""}`}
             data-nav-item
-            onContextMenu={
-              isAdmin
-                ? (e) => {
-                    e.preventDefault();
-                    openMenu(ep, { x: e.clientX, y: e.clientY });
-                  }
-                : undefined
-            }
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openMenu(ep, { x: e.clientX, y: e.clientY });
+            }}
           >
             <button className="episode__thumb" onClick={() => navigate(`/play/${ep.Id}`)} aria-label={`Play ${ep.Name}`} data-nav-entry>
               <Artwork image={landscapeImage(ep, 480)} alt="" />
@@ -400,6 +489,7 @@ function EpisodeList({
               )}
             </div>
           </li>
+          </Fragment>
         );
       })}
     </ol>
@@ -421,12 +511,13 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
   });
   const { prev, next } = useMemo(() => {
     const list = all.data ?? [];
-    const i = list.findIndex((e) => e.Id === item.Id);
+    // The list may show another copy of this episode.
+    const i = list.indexOf(rowOf(list, item.Id)!);
     return { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null };
   }, [all.data, item.Id]);
 
   return (
-    <div className="details">
+    <Tinted item={item}>
       <Hero
         item={title === item.Name ? item : { ...item, Name: title }}
         showPoster={false}
@@ -450,6 +541,7 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
                 onClick={() => navigate(`/details/${prev.Id}`)}
                 aria-label={`Previous episode: ${prev.Name}`}
                 title="Previous episode"
+                data-label="Previous"
               />
             )}
             {next && (
@@ -460,6 +552,7 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
                 onClick={() => navigate(`/details/${next.Id}`)}
                 aria-label={`Next episode: ${next.Name}`}
                 title="Next episode"
+                data-label="Next"
               />
             )}
           </>
@@ -475,35 +568,34 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
         )}
         <InfoTable item={item} />
       </div>
-    </div>
+    </Tinted>
   );
 }
 
 // ---- Collection -----------------------------------------------------------------
 
 function CollectionDetails({ item }: { item: BaseItem }) {
-  const children = useQuery({
-    queryKey: ["collection", item.Id],
-    queryFn: () =>
-      getItems({ parentId: item.Id, sortBy: ["PremiereDate", "ProductionYear", "SortName"], sortOrder: "Ascending", fields: CARD_FIELDS }).then((r) => r.Items),
-    staleTime: 60_000,
-  });
+  const children = useQuery(collectionQuery(item.Id));
   const firstUnwatched = children.data?.find((c) => !c.UserData?.Played) ?? children.data?.[0] ?? null;
   return (
-    <div className="details">
+    <Tinted item={item}>
       <Hero item={item} playTarget={firstUnwatched} playLabel={firstUnwatched ? `Play ${firstUnwatched.Name}` : undefined} eyebrow="Collection" />
       <div className="details__body details__body--padded">
-        <h2 className="row__title">{children.data ? `${children.data.length} titles` : "Titles"}</h2>
+        <h2 className="row__title">{children.data ? `${children.data.length} ${children.data.length === 1 ? "title" : "titles"}` : "Titles"}</h2>
         {children.isPending ? (
           <Spinner />
+        ) : children.isError ? (
+          <ErrorState error={children.error} title="Couldn't load this collection" onRetry={() => children.refetch()} />
+        ) : !children.data.length ? (
+          <EmptyState title="Nothing in this collection" body="Its titles may have left the library." />
         ) : (
           <div className="grid">
-            {children.data?.map((c) => (
+            {children.data.map((c) => (
               <MediaCard key={c.Id} item={c} />
             ))}
           </div>
         )}
       </div>
-    </div>
+    </Tinted>
   );
 }

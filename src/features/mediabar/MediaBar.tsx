@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { usePreviewCovers } from "@/features/previews/store";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { plainError } from "@/api/errors";
 import { setFavorite } from "@/api/jellyfin";
 import { backdropImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
@@ -9,6 +10,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/components/Icon";
 import { prefersReducedMotion } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
+import { showToast } from "@/components/Toast";
 import { Countdown } from "./Countdown";
 import { loadMediaBar, persistIndex } from "./data";
 import { activeDot, selectTrailerVideoId } from "./logic";
@@ -331,8 +333,9 @@ export function MediaBar({ onBackdropChange }: Props) {
     try {
       await setFavorite(item.Id, nextValue);
       queryClient.invalidateQueries({ queryKey: ["item", item.Id] });
-    } catch {
+    } catch (error) {
       setFavorites((f) => ({ ...f, [item.Id]: !nextValue }));
+      showToast(`Couldn't change your favourites. ${plainError(error)}`, { label: "Try again", run: () => void toggleFavorite(item) });
     }
   };
 
@@ -475,8 +478,8 @@ export function MediaBar({ onBackdropChange }: Props) {
                 className={`mb-dot ${d === lit ? "is-active" : ""}`}
                 role="tab"
                 aria-selected={d === lit}
-                aria-label={`Go to slide group ${d + 1}`}
-                tabIndex={-1}
+                aria-label={total <= dotCount ? `Featured title ${d + 1} of ${total}` : `Featured titles, part ${d + 1} of ${dotCount}`}
+                tabIndex={platform === "tv" ? -1 : 0}
                 onClick={() => goTo(total <= dotCount ? d : Math.floor((d / dotCount) * total))}
               />
             ))}

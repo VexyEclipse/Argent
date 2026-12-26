@@ -19,7 +19,8 @@ export default function BrowsePage({ kind }: { kind: BrowseKind }) {
   const allowAll = kind === "Movie" || libraries.length === 0;
   const active = requested ?? (allowAll ? undefined : libraries[0]);
 
-  const tabs = allowAll ? [undefined, ...libraries] : libraries;
+  // One library needs no "All" beside it: they'd be the same.
+  const tabs = allowAll && libraries.length > 1 ? [undefined, ...libraries] : libraries;
   const header =
     tabs.length > 1 ? (
       <div className="tabs" role="tablist" aria-label="Library">

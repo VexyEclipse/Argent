@@ -6,7 +6,7 @@ Jellyfin still does the work behind the scenes: it stores your films and shows, 
 
 ## Preview
 
-**Home.** A featured header, then Continue Watching and Next Up.
+**Home.** A featured header, then Continue Watching with your next episodes.
 
 ![Argent's home screen: a featured show with artwork, above a Continue Watching row](docs/screenshots/home.webp)
 
@@ -173,18 +173,21 @@ This is the short list. [docs/FEATURES.md](docs/FEATURES.md) explains each one i
 
 **Home and discovery**
 
-- A featured header with artwork and trailers, then rows such as Continue Watching, Next Up, Recently Added and Collections.
+- A featured header with artwork and trailers, then rows such as Continue Watching, Recently Added and Collections.
+- Home rows you can hide and put in your own order.
 - Recommendations based on what you've watched, drawn only from your own library.
 - Top 10: this week's trending anime, plus trending films and series with a free [TMDB](https://www.themoviedb.org/settings/api) key.
+- Requests: ask for titles you don't have through [Jellyseerr](https://github.com/seerr-team/seerr), if your server has one.
 - Coming Up: new episodes and announced seasons of the shows you follow, with optional reminders.
-- Search that understands requests like "90s comedies under 2 hours" and forgives typos.
+- Search that understands requests like "90s comedies under 2 hours" and forgives typos. Press `/` or Ctrl+K to open it.
 - Previews: a muted trailer and details when you rest on a poster.
 
 **Library**
 
 - Separate Movies, Series and Anime views with sorting, filters and an A–Z jump.
 - Details pages with cast, trailers, extras and a version picker (for example 4K or 1080p).
-- A watchlist that follows your account to every device.
+- A watchlist that follows your account to every device, and your Jellyfin playlists.
+- A **Go to episode** box in long shows.
 - NEW badges on shows with fresh episodes, and Filler badges on anime episodes.
 - Shuffle play, and **Play something** to have a title picked for you.
 
@@ -214,6 +217,7 @@ This is the short list. [docs/FEATURES.md](docs/FEATURES.md) explains each one i
 **For server administrators**
 
 - Edit metadata, images and subtitles, fix wrong matches and delete titles from a right-click menu.
+- A list of what needs attention: wrong or missing matches, missing posters, duplicates and stray clips.
 - Choose which users can see each title or library.
 - Vault: a record of everything you've had, which flags titles that go missing from the library.
 
@@ -233,14 +237,15 @@ docker run -d --name argent --restart unless-stopped -p 8090:8080 ghcr.io/vexyec
 
 Then open `http://<server-ip>:8090` in a browser. That's the address to give your users.
 
-Two optional settings fill things in for your users. Add them to the command before the image name:
+Three optional settings fill things in for your users. Add them to the command before the image name:
 
-| Setting                                    | What it does                                       |
-| ------------------------------------------ | -------------------------------------------------- |
-| `-e JELLYFIN_URL=http://192.168.1.20:8096` | Fills in the server address on the sign-in page    |
-| `-e TMDB_API_KEY=<key>`                    | Gives everyone trending films and series in Top 10 |
+| Setting                                      | What it does                                                    |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| `-e JELLYFIN_URL=http://192.168.1.20:8096`   | Fills in the server address on the sign-in page                 |
+| `-e TMDB_API_KEY=<key>`                      | Gives everyone trending films and series in Top 10              |
+| `-e JELLYSEERR_URL=http://192.168.1.20:5055` | Lets everyone request titles you don't have, through Jellyseerr |
 
-The TMDB key is sent to every browser that opens Argent, so only use a key you're happy to share.
+The TMDB key is sent to every browser that opens Argent, so only use a key you're happy to share. For Jellyseerr, give the address this container reaches it at: Argent passes requests on to it, and everyone signs in to it with their own Jellyfin account.
 
 With Docker Compose, the same thing is:
 
@@ -291,6 +296,14 @@ You need [Node.js](https://nodejs.org) 20.19 or newer. The current LTS release i
 ```
 
 `tmdbApiKey` gives everyone trending films and series in Top 10. It's sent to every browser that opens Argent, so only use a key you're happy to share.
+
+**Optional: requests through Jellyseerr.** Add `"jellyseerrUrl": "http://192.168.1.20:5055"` to that file, and titles you don't have get a button that opens them in Jellyseerr. To request them without leaving Argent, have your web server pass `/seerr/api/v1/` on to Jellyseerr's `/api/v1/` and add `"jellyseerrProxy": true` instead. With nginx:
+
+```nginx
+location /seerr/api/v1/ {
+    proxy_pass http://192.168.1.20:5055/api/v1/;
+}
+```
 
 ### Things to know
 

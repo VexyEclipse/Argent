@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { plainError } from "@/api/errors";
 import { getItemFull } from "@/api/jellyfin";
 import { formatRuntime, joinDots } from "@/api/format";
 import { posterImage } from "@/api/images";
@@ -26,8 +27,6 @@ import { Dialog, namesOf } from "./Dialog";
 import { canFixEpisodes, fixEpisodes } from "./episodeFixes";
 import { closeDialog, endSelection } from "./store";
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
-
 /** Runs an action over every item; returns how many failed. */
 async function forEach(items: BaseItem[], run: (item: BaseItem) => Promise<unknown>): Promise<number> {
   let failed = 0;
@@ -52,14 +51,16 @@ export function DeleteDialog({ items }: { items: BaseItem[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const one = items.length === 1 ? items[0] : null;
+  const onlyPlaylists = items.every((i) => i.Type === "Playlist");
   const onlyCollections = items.every((i) => i.Type === "BoxSet");
   const folders = items.some((i) => i.Type === "Series" || i.Type === "Season");
   // Deleting a whole show or several titles at once asks you to type it out.
   const needsTyping = folders || items.length > 1;
   const ready = !needsTyping || typed.trim().toLowerCase() === "delete";
 
-  const what = onlyCollections
-    ? `The ${items.length === 1 ? "collection is" : "collections are"} removed. The movies and shows in ${items.length === 1 ? "it" : "them"} stay in your library.`
+  const what =
+    onlyCollections || onlyPlaylists
+    ? `The ${onlyPlaylists ? "playlist" : "collection"}${items.length === 1 ? " is" : "s are"} removed. The movies and shows in ${items.length === 1 ? "it" : "them"} stay in your library.`
     : one?.Type === "Series"
       ? "Every season and episode of this series, and their files, are permanently deleted from your server's disk."
       : one?.Type === "Season"
@@ -73,10 +74,14 @@ export function DeleteDialog({ items }: { items: BaseItem[] }) {
     const failed = await forEach(items, (i) => deleteItem(i.Id).then(() => deleted.push(i)));
     setBusy(false);
     // You meant it: deleted titles leave your Vault rather than show up as missing.
-    if (user && deleted.length) noteDeleted(user.Id, deleted);
+    if (user && deleted.length && !onlyPlaylists) noteDeleted(user.Id, deleted);
     qc.invalidateQueries();
     if (failed === items.length) {
-      setError("The server didn't delete anything. Check that your account is allowed to delete media.");
+      setError(
+        onlyPlaylists
+          ? "The server didn't delete it. Only the person who made a playlist can delete it."
+          : "The server didn't delete anything. Check that your account is allowed to delete media.",
+      );
       return;
     }
     showToast(failed ? `Deleted ${items.length - failed} of ${items.length}` : `Deleted ${namesOf(items)}`);
@@ -84,12 +89,19 @@ export function DeleteDialog({ items }: { items: BaseItem[] }) {
     closeDialog();
     // Don't leave the viewer on the page of something that no longer exists.
     const gone = items.find((i) => location.pathname === `/details/${i.Id}`);
-    if (gone) navigate(gone.Type === "Episode" && gone.SeriesId ? `/details/${gone.SeriesId}` : "/", { replace: true });
+    if (gone)
+      navigate(gone.Type === "Playlist" ? "/playlists" : gone.Type === "Episode" && gone.SeriesId ? `/details/${gone.SeriesId}` : "/", { replace: true });
   };
 
   return (
     <Dialog
-      title={onlyCollections ? "Delete collection" : `Delete ${items.length === 1 ? "permanently" : `${items.length} items permanently`}`}
+      title={
+        onlyCollections
+          ? "Delete collection"
+          : onlyPlaylists
+            ? "Delete playlist"
+            : `Delete ${items.length === 1 ? "permanently" : `${items.length} items permanently`}`
+      }
       subtitle={namesOf(items)}
       busy={busy}
       footer={
@@ -222,6 +234,7 @@ export function RefreshDialog({ items }: { items: BaseItem[] }) {
 
 export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "collection" | "playlist" }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const isCollection = kind === "collection";
   const lists = useQuery({
     queryKey: ["manage", kind],
@@ -236,9 +249,12 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
   const shown = useMemo(() => (lists.data ?? []).filter((l) => l.Name.toLowerCase().includes(filter.trim().toLowerCase())), [lists.data, filter]);
   const noun = isCollection ? "collection" : "playlist";
 
-  const done = (listName: string) => {
+  const done = (listName: string, listId: string) => {
     qc.invalidateQueries();
-    showToast(`Added ${items.length === 1 ? items[0].Name : `${items.length} items`} to ${listName}`);
+    showToast(`Added ${items.length === 1 ? items[0].Name : `${items.length} items`} to ${listName}`, {
+      label: "Open",
+      run: () => navigate(`/details/${listId}`),
+    });
     endSelection();
     closeDialog();
   };
@@ -248,9 +264,9 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
     setError(null);
     try {
       await (isCollection ? addToCollection(list.Id, ids) : addToPlaylist(list.Id, ids));
-      done(list.Name);
+      done(list.Name, list.Id);
     } catch (e) {
-      setError(errorText(e));
+      setError(plainError(e));
       setBusy(false);
     }
   };
@@ -261,10 +277,10 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
     setBusy(true);
     setError(null);
     try {
-      await (isCollection ? createCollection(trimmed, ids) : createPlaylist(trimmed, ids));
-      done(trimmed);
+      const made = await (isCollection ? createCollection(trimmed, ids) : createPlaylist(trimmed, ids));
+      done(trimmed, made.Id);
     } catch (e) {
-      setError(errorText(e));
+      setError(plainError(e));
       setBusy(false);
     }
   };
@@ -289,7 +305,7 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
       {lists.isPending ? (
         <Spinner />
       ) : lists.isError ? (
-        <p className="mdialog__error">{errorText(lists.error)}</p>
+        <p className="mdialog__error">{plainError(lists.error)}</p>
       ) : shown.length ? (
         <ul className="mdialog__picks">
           {shown.map((l) => {
@@ -309,7 +325,7 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
       ) : (
         <p className="muted mdialog__empty">{lists.data?.length ? `No ${noun}s match.` : `No ${noun}s yet. Create one above.`}</p>
       )}
-      {!isCollection && <p className="mdialog__note">Playlists open in other Jellyfin apps. Argent doesn't browse them yet.</p>}
+
       {error && <p className="mdialog__error">{error}</p>}
     </Dialog>
   );

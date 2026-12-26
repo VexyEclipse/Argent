@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useFilmGroups } from "@/api/filmCopies";
+import { getItemFull } from "@/api/jellyfin";
 import type { BaseItem, MediaStream } from "@/api/types";
 import { backdropImage, logoImage, posterImage } from "@/api/images";
 import { endsAt, formatClock, formatRuntime, plainText, progressOf, seasonCountLabel, yearRange, TICKS_PER_SECOND } from "@/api/format";
 import { Artwork } from "@/components/Artwork";
+import { useArtTone } from "@/components/artTone";
 import { blurHashToDataUrl } from "@/components/blurhash";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -81,10 +85,9 @@ function Overview({ text }: { text: string }) {
 
 export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, extraActions, seasonCount, children }: HeroProps) {
   const navigate = useNavigate();
-  const actions = useItemActions(item);
+  const { isAdmin } = useAuth();
   const watchlist = useWatchlistToggle(item);
   const reminder = useReminder(canRemind(item) ? item : undefined);
-  const { isAdmin } = useAuth();
   const [trailerOpen, setTrailerOpen] = useState(false);
   const trailer = useTrailer(item);
   const ratings = useRatings();
@@ -99,14 +102,27 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
   const resumeTicks = target?.UserData?.PlaybackPositionTicks ?? 0;
   const canResume = progress > 0 && progress < 98;
   const placeholder = blurHashToDataUrl(backdrop?.blurHash);
+  const tone = useArtTone(backdrop?.blurHash);
   // A title with several files (4K and 1080p, theatrical and extended) plays the one chosen here.
-  const versions = target === item ? (item.MediaSources ?? []) : [];
+  // So does one that's in the library twice: the other copy's files are versions too.
+  const groups = useFilmGroups(item.Type === "Movie");
+  const others = (item.Type === "Movie" && groups.get(item.Id)?.filter((id) => id !== item.Id)) || [];
+  const copies = useQuery({
+    queryKey: ["film-copies", others],
+    queryFn: () => Promise.all(others.map((id) => getItemFull(id))),
+    enabled: others.length > 0,
+    staleTime: 5 * 60_000,
+  });
+  const actions = useItemActions(item, others);
+  const versions = target === item ? [...(item.MediaSources ?? []), ...(copies.data ?? []).flatMap((c) => c.MediaSources ?? [])] : [];
   const [versionId, setVersionId] = useState(() => rememberedVersion(item.Id));
   const version = pickSource(versions, versionId);
   const streams = (version ?? item.MediaSources?.[0])?.MediaStreams ?? item.MediaStreams;
   const playUrl = (fromStart: boolean) => {
     const query = [fromStart && "start=0", versions.length > 1 && version && `version=${version.Id}`].filter(Boolean).join("&");
-    return `/play/${target!.Id}${query ? `?${query}` : ""}`;
+    // Another copy's file plays as that copy.
+    const from = copies.data?.find((c) => c.MediaSources?.some((s) => s.Id === version?.Id));
+    return `/play/${(from ?? target)!.Id}${query ? `?${query}` : ""}`;
   };
 
   const overview = plainText(item.Overview);
@@ -138,6 +154,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
   return (
     <section
       className={`hero ${backdrop ? "" : "hero--bare"}`}
+      style={tone}
       onContextMenu={
         isAdmin
           ? (e) => {
@@ -175,13 +192,25 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
                 {m}
               </span>
             ))}
-            {badges.map((b) => (
-              <span key={b} className="badge">
-                {b}
+            {badges.length > 0 && (
+              <span className="hero__badges">
+                {badges.map((b) => (
+                  <span key={b} className="badge">
+                    {b}
+                  </span>
+                ))}
               </span>
-            ))}
+            )}
           </div>
-          {item.Genres?.length ? <div className="hero__genres">{item.Genres.join("  ·  ")}</div> : null}
+          {item.GenreItems?.length ? (
+            <div className="hero__genres">
+              {item.GenreItems.map((g) => (
+                <Link key={g.Id} to={`/genre/${g.Id}`}>
+                  {g.Name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
           {item.Taglines?.[0] && <p className="hero__tagline">{item.Taglines[0]}</p>}
           {overview && <Overview key={item.Id} text={overview} />}
 
@@ -209,6 +238,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
               onClick={actions.togglePlayed}
               aria-label={actions.isPlayed ? "Mark unwatched" : "Mark watched"}
               title={actions.isPlayed ? "Watched" : "Mark watched"}
+              data-label="Watched"
             />
             {canWatchlist(item) && (
               <Button
@@ -219,6 +249,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
                 onClick={watchlist.toggle}
                 aria-label={watchlist.on ? "Remove from watchlist" : "Add to watchlist"}
                 title={watchlist.on ? "On your watchlist" : "Add to watchlist"}
+                data-label="Watchlist"
               />
             )}
             {canRemind(item) && (
@@ -230,6 +261,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
                 onClick={reminder.toggle}
                 aria-label={reminder.on ? "Turn off the reminder" : "Remind me about new episodes"}
                 title={reminder.on ? "Reminder on: you'll hear when new episodes arrive" : "Remind me when new episodes arrive"}
+                data-label="Remind me"
               />
             )}
             <Button
@@ -240,16 +272,18 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
               onClick={actions.toggleFavorite}
               aria-label={actions.isFavorite ? "Remove from favourites" : "Add to favourites"}
               title="Favourite"
+              data-label="Favourite"
             />
             {rateable && (
               <Button
                 variant="icon"
                 size="lg"
-                icon="star"
+                icon={mine ? "star" : "starOutline"}
                 active={Boolean(mine)}
                 onClick={() => rateDialog.open({ id: item.Id, name: item.Name, type: item.Type === "Series" ? "Series" : "Movie" })}
                 aria-label={mine ? `Your rating: ${mine.stars} out of 10. Change it` : "Rate"}
                 title={mine ? `Your rating: ${mine.stars}/10` : "Rate"}
+                data-label={mine ? `${mine.stars}/10` : "Rate"}
               />
             )}
             <DownloadButton item={item} />
@@ -266,6 +300,7 @@ export function Hero({ item, playTarget, playLabel, eyebrow, showPoster = true, 
                 aria-label="More actions"
                 aria-haspopup="menu"
                 title="More"
+                data-label="More"
               />
             )}
           </div>

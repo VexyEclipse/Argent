@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { eachFilmOnce, useFilmGroups } from "@/api/filmCopies";
+import { genrePath, mergeGenres } from "@/api/genres";
 import { CARD_FIELDS, client, getGenres, getItems } from "@/api/jellyfin";
 import { personImage } from "@/api/images";
 import { yearOf } from "@/api/format";
@@ -9,7 +11,8 @@ import { useLibraryIndex } from "@/api/libraryIndex";
 import type { BaseItem, ItemsResult } from "@/api/types";
 import { Icon } from "@/components/Icon";
 import { CardSkeleton, MediaCard } from "@/components/MediaCard";
-import { EmptyState } from "@/components/States";
+import { EmptyState, ErrorState } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import { fuzzyFind } from "./fuzzy";
 import { isSmart, parseSmartQuery, type Chip, type SmartQuery } from "./smart";
 import { runSmartQuery, type SmartNotes } from "./smartSearch";
@@ -104,6 +107,8 @@ export default function SearchPage() {
     return () => window.clearTimeout(t);
   }, [term]);
 
+  usePageTitle(term ? `“${term}”` : "Search");
+
   const enabled = term.length >= 2;
   const itemTypes = filter === "all" ? ["Movie", "Series", "Episode", "BoxSet"] : ["Movie", "Series", "Episode", "BoxSet"].includes(filter) ? [filter] : [];
 
@@ -169,20 +174,24 @@ export default function SearchPage() {
   const matchedGenres = useMemo(() => {
     const all = genres.data ?? [];
     // Idle suggestions: proper genres only (lowercase entries are imported tags).
-    if (!enabled) return all.filter((g) => /^\p{Lu}/u.test(g.Name)).slice(0, 24);
+    if (!enabled) return mergeGenres(all.filter((g) => /^\p{Lu}/u.test(g.Name))).slice(0, 24);
     const t = term.toLowerCase();
-    return all.filter((g) => g.Name.toLowerCase().includes(t));
+    return mergeGenres(all.filter((g) => g.Name.toLowerCase().includes(t)));
   }, [genres.data, term, enabled]);
 
+  const films = useFilmGroups(enabled);
   const byType = useMemo(() => {
     const list = sortItems(items.data ?? [], sort);
     return {
-      Movie: list.filter((i) => i.Type === "Movie"),
+      Movie: eachFilmOnce(
+        list.filter((i) => i.Type === "Movie"),
+        films,
+      ),
       Series: list.filter((i) => i.Type === "Series"),
       Episode: list.filter((i) => i.Type === "Episode"),
       BoxSet: list.filter((i) => i.Type === "BoxSet"),
     };
-  }, [items.data, sort]);
+  }, [items.data, sort, films]);
 
   // Close matches despite a typo ("frieran"), when the server found few films or series.
   const titleCount = byType.Movie.length + byType.Series.length;
@@ -210,8 +219,15 @@ export default function SearchPage() {
   const removeChip = (c: Chip) => setDraft((term.slice(0, c.span[0]) + term.slice(c.span[1])).replace(/\s+/g, " ").trim());
 
   const loading = enabled && !smartOn && (items.isPending || people.isPending) && !items.data;
+  // A search that failed isn't one that found nothing. What did come back still shows.
+  const failed = enabled && (smartOn ? smartResults : items.isError ? items : people);
+  const error = failed && failed.isError && !failed.data ? failed.error : null;
+  const retry = () => {
+    for (const q of [items, people, smartResults, genres]) if (q.isError) q.refetch();
+  };
   const nothing =
     enabled &&
+    !error &&
     !smartOn &&
     !loading &&
     !items.isFetching &&
@@ -237,6 +253,7 @@ export default function SearchPage() {
           placeholder="Titles, people, or try “90s comedies under 2 hours”"
           autoFocus
           data-autofocus
+          data-search-box
           aria-label="Search"
           enterKeyHint="search"
         />
@@ -309,7 +326,7 @@ export default function SearchPage() {
               <h2 className="search__heading">Browse by genre</h2>
               <div className="search__chips">
                 {matchedGenres.map((g) => (
-                  <Link key={g.Id} to={`/genre/${g.Id}`} className="chip">
+                  <Link key={g.Id} to={genrePath(g)} className="chip">
                     {g.Name}
                   </Link>
                 ))}
@@ -327,9 +344,11 @@ export default function SearchPage() {
         </div>
       )}
 
+      {error && !loading && <ErrorState error={error} title={`Couldn't search for “${term}”`} onRetry={retry} />}
+
       {nothing && <EmptyState title={`No results for “${term}”`} body="Try another spelling, or search for an actor or genre." />}
 
-      {smartOn && (
+      {smartOn && !error && (
         <SmartSection
           query={smart}
           notes={smartResults.data?.notes}
@@ -349,7 +368,7 @@ export default function SearchPage() {
               <h2 className="search__heading">Genres</h2>
               <div className="search__chips">
                 {matchedGenres.map((g) => (
-                  <Link key={g.Id} to={`/genre/${g.Id}`} className="chip">
+                  <Link key={g.Id} to={genrePath(g)} className="chip">
                     {g.Name}
                   </Link>
                 ))}

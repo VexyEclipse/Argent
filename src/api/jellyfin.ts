@@ -1,6 +1,7 @@
 import { JellyfinClient, type Query } from "./client";
 import { chosenEdition, mergeDuplicateEpisodes, noteCopies } from "./duplicates";
 import { editionSettingsOf } from "./editionSettings";
+import { isApart } from "./sameEpisode";
 import type {
   AuthenticationResult,
   BaseItem,
@@ -207,7 +208,8 @@ export const getSimilar = (id: string, limit = 18) =>
 
 export const getSeasons = (seriesId: string) =>
   client().request<ItemsResult>(`/Shows/${seriesId}/Seasons`, {
-    query: { userId: uid(), fields: ["ChildCount", "Overview", "PrimaryImageAspectRatio"], enableUserData: true },
+    // Not ChildCount: counting a long show's episodes takes the server seconds, and nothing here shows it.
+    query: { userId: uid(), fields: ["Overview", "PrimaryImageAspectRatio"], enableUserData: true },
   });
 
 let libraryRoots: Promise<string[] | null> | null = null;
@@ -247,7 +249,7 @@ export const getEpisodes = async (seriesId: string, seasonId?: string) => {
     Items = Items.filter((e) => inSeasonTab(e, seasonId, number));
   } else if (seasonId) {
     // Jellyfin lists a "Part 2" folder's episodes under Season 1 too: they have a tab of their own.
-    Items = Items.filter((e) => !((e.SeasonFromFolder || e.SeparateFolder) && e.SeasonId && e.SeasonId !== seasonId));
+    Items = Items.filter((e) => !((e.SeasonFromFolder || e.SeparateFolder || isApart(e)) && e.SeasonId && e.SeasonId !== seasonId));
   }
   noteCopies(seriesId, Items, !seasonId);
   return { ...r, Items };
@@ -257,7 +259,7 @@ export const getEpisodes = async (seriesId: string, seasonId?: string) => {
 function inSeasonTab(e: BaseItem, seasonId: string, number: number | undefined | null): boolean {
   const own = e.SeasonId === seasonId || Boolean(e.Copies?.some((c) => c.SeasonId === seasonId));
   if (number === undefined || number === null) return own;
-  if (e.SeparateFolder && e.SeasonId !== seasonId) return false;
+  if ((e.SeparateFolder || isApart(e)) && e.SeasonId !== seasonId) return false;
   return e.ParentIndexNumber === number || (e.ParentIndexNumber === undefined && own);
 }
 
@@ -343,7 +345,10 @@ export const setPlayed = (id: string, played: boolean) =>
 export const setUserRating = (id: string, rating: number | null) => updateUserData(id, { Rating: rating });
 
 /** Changes your watch state directly: resume point, watched, last played (downloads, Continue Watching). */
-export const updateUserData = (id: string, data: { Rating?: number | null; PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string }) =>
+export const updateUserData = (
+  id: string,
+  data: { Rating?: number | null; PlaybackPositionTicks?: number; Played?: boolean; PlayCount?: number; LastPlayedDate?: string },
+) =>
   client().request<UserItemData>(`/UserItems/${id}/UserData`, {
     method: "POST",
     query: { userId: uid() },

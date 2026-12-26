@@ -4,6 +4,7 @@
 // per account; watching offline is sent to the server once it's reachable again.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { trackTitle } from "@/api/format";
 import { client, getItemFull, getItems, getMediaSegments, getPlaybackInfo, stopEncoding, updateUserData } from "@/api/jellyfin";
 import { landscapeImage, posterImage } from "@/api/images";
 import type { BaseItem, MediaSegment } from "@/api/types";
@@ -275,7 +276,7 @@ async function plan(r: DownloadRecord): Promise<Plan> {
   const audioIndex = r.audioIndex ?? src.DefaultAudioStreamIndex;
   const subtitles = src.MediaStreams.filter((s) => s.Type === "Subtitle" && s.IsTextSubtitleStream).map((s) => ({
     index: s.Index,
-    label: s.DisplayTitle || s.Language || `Subtitle ${s.Index}`,
+    label: trackTitle(s),
     language: s.Language,
     file: `${r.id}.${s.Index}.vtt`,
     url: withAuth(`/Videos/${r.id}/${src.Id}/Subtitles/${s.Index}/0/Stream.vtt`),

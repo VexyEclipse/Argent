@@ -1,7 +1,10 @@
+import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { getLocalTrailers, getSimilar, getSpecialFeatures } from "@/api/jellyfin";
-import { formatRuntime, joinDots } from "@/api/format";
+import { hasCopies, subscribeCopies } from "@/api/duplicates";
+import { CARD_FIELDS, getEpisodes, getItems, getLocalTrailers, getSimilar, getSpecialFeatures } from "@/api/jellyfin";
+import { pathOf } from "@/api/fileNames";
+import { formatRuntime, joinDots, trackTitle } from "@/api/format";
 import { personImage } from "@/api/images";
 import type { BaseItem, BaseItemPerson, MediaStream } from "@/api/types";
 import { MediaCard } from "@/components/MediaCard";
@@ -68,8 +71,32 @@ const EXTRA_LABELS: Record<string, string> = {
   Unknown: "Extra",
 };
 
-/** Local trailers and special features (behind the scenes, deleted scenes…). */
+/** A clip kept among a show's episodes, called by its file ("ED 02"): the title it has is the episode's. */
+function clipCard(clip: BaseItem): BaseItem {
+  const file = (pathOf(clip)?.split(/[\\/]/).pop() ?? clip.Name).replace(/\.[a-z0-9]{2,4}$/i, "");
+  const name = file
+    .replace(/^\[[^\]]*\]\s*/, "")
+    .replace(/\s*[[(][^\])]*[\])]/g, "")
+    .replace(/_/g, " ")
+    .trim();
+  return { ...clip, Name: name || file, Type: "Video", ExtraType: /sample/i.test(file) ? "Sample" : "Clip", SeriesName: undefined, UserData: undefined };
+}
+
+/** Samples, creditless openings and the like that Jellyfin counts as a show's episodes. */
+function useClips(item: BaseItem): BaseItem[] {
+  const known = useSyncExternalStore(subscribeCopies, () => item.Type === "Series" && hasCopies(item.Id));
+  const episodes = useQuery({
+    queryKey: ["episodes", item.Id, "all"],
+    queryFn: () => getEpisodes(item.Id).then((r) => r.Items),
+    enabled: known,
+    staleTime: 60_000,
+  });
+  return (known && episodes.data?.flatMap((e) => e.Clips ?? []).map(clipCard)) || [];
+}
+
+/** Local trailers, special features (behind the scenes, deleted scenes…), and a show's clips. */
 export function ExtrasRow({ item }: { item: BaseItem }) {
+  const clips = useClips(item);
   const hasTrailers = (item.LocalTrailerCount ?? 0) > 0;
   const extras = useQuery({
     queryKey: ["extras", item.Id],
@@ -82,15 +109,16 @@ export function ExtrasRow({ item }: { item: BaseItem }) {
     },
     staleTime: 30 * 60_000,
   });
-  if (!extras.data?.length) return null;
+  if (!extras.data?.length && !clips.length) return null;
   return (
     <Row title="Extras" variant="landscape">
-      {extras.data.map((x) => (
+      {[...(extras.data ?? []), ...clips].map((x) => (
         <MediaCard
           key={x.Id}
           item={x}
           variant="landscape"
           playOnClick
+          playQuery={clips.includes(x) ? "clip=1" : undefined}
           subtitle={joinDots([EXTRA_LABELS[x.ExtraType ?? ""] ?? "Extra", formatRuntime(x.RunTimeTicks)])}
         />
       ))}
@@ -98,9 +126,36 @@ export function ExtrasRow({ item }: { item: BaseItem }) {
   );
 }
 
-function streamLabel(s: MediaStream): string {
-  return s.DisplayTitle || [s.Language, s.Codec?.toUpperCase()].filter(Boolean).join(" · ") || `Track ${s.Index}`;
+/** A collection's titles, oldest first. */
+export const collectionQuery = (id: string) => ({
+  queryKey: ["collection", id],
+  queryFn: () =>
+    getItems({ parentId: id, sortBy: ["PremiereDate", "ProductionYear", "SortName"], sortOrder: "Ascending", fields: CARD_FIELDS }).then((r) => r.Items),
+  staleTime: 60_000,
+});
+
+/** The rest of the collection a film belongs to. Jellyfin can't be asked directly; TheMovieDb's collection id is on both. */
+export function CollectionRow({ item }: { item: BaseItem }) {
+  const tmdb = item.ProviderIds?.TmdbCollection;
+  const boxes = useQuery({
+    queryKey: ["boxsets"],
+    queryFn: () => getItems({ includeItemTypes: ["BoxSet"], recursive: true, fields: ["ProviderIds"], enableTotalRecordCount: false }).then((r) => r.Items),
+    enabled: Boolean(tmdb),
+    staleTime: 10 * 60_000,
+  });
+  const box = tmdb ? boxes.data?.find((b) => b.ProviderIds?.Tmdb === tmdb || b.ProviderIds?.TmdbCollection === tmdb) : undefined;
+  const titles = useQuery({ ...collectionQuery(box?.Id ?? ""), enabled: Boolean(box) });
+  if (!box || !titles.data || !titles.data.some((t) => t.Id !== item.Id)) return null;
+  return (
+    <Row title={box.Name} seeAllTo={`/details/${box.Id}`}>
+      {titles.data.map((t) => (
+        <MediaCard key={t.Id} item={t} caption={t.Id === item.Id ? "This film" : undefined} />
+      ))}
+    </Row>
+  );
 }
+
+const streamLabel = (s: MediaStream) => trackTitle(s);
 
 export function InfoTable({ item }: { item: BaseItem }) {
   const directors = item.People?.filter((p) => p.Type === "Director") ?? [];
@@ -116,7 +171,18 @@ export function InfoTable({ item }: { item: BaseItem }) {
     rows.push([directors.length > 1 ? "Directors" : "Director", directors.map((d, i) => <PersonLink key={d.Id} p={d} last={i === directors.length - 1} />)]);
   if (writers.length)
     rows.push([writers.length > 1 ? "Writers" : "Writer", writers.map((d, i) => <PersonLink key={d.Id} p={d} last={i === writers.length - 1} />)]);
-  if (item.Studios?.length) rows.push(["Studio", item.Studios.map((s) => s.Name).join(", ")]);
+  if (item.Studios?.length)
+    rows.push([
+      item.Studios.length > 1 ? "Studios" : "Studio",
+      item.Studios.map((s, i) => (
+        <span key={s.Id}>
+          <Link to={`/studio/${s.Id}`} className="link">
+            {s.Name}
+          </Link>
+          {i < item.Studios!.length - 1 ? ", " : ""}
+        </span>
+      )),
+    ]);
   if (item.PremiereDate) rows.push(["Released", new Date(item.PremiereDate).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })]);
   if (video) rows.push(["Video", video.DisplayTitle || `${video.Width}×${video.Height} ${video.Codec?.toUpperCase() ?? ""}`]);
   if (audio.length) rows.push(["Audio", audio.slice(0, 4).map(streamLabel).join(", ") + (audio.length > 4 ? ` +${audio.length - 4}` : "")]);

@@ -5,7 +5,8 @@ import { CARD_FIELDS, getItemFull, getItems } from "@/api/jellyfin";
 import { plainText } from "@/api/format";
 import { personImage } from "@/api/images";
 import { MediaCard } from "@/components/MediaCard";
-import { EmptyState, Spinner } from "@/components/States";
+import { EmptyState, ErrorState, Spinner } from "@/components/States";
+import { usePageTitle } from "@/platform/pageTitle";
 import "./details.css";
 
 export default function PersonPage() {
@@ -26,9 +27,16 @@ export default function PersonPage() {
     staleTime: 10 * 60_000,
   });
 
+  usePageTitle(person.data?.Name);
+
   if (person.isPending) return <Spinner />;
   const p = person.data;
-  if (!p) return <EmptyState title="Person not found" />;
+  if (!p)
+    return (
+      <div className="page">
+        <ErrorState error={person.error} onRetry={() => person.refetch()} />
+      </div>
+    );
   const img = personImage({ Id: p.Id, PrimaryImageTag: p.ImageTags?.Primary }, 480);
   const born = p.PremiereDate ? new Date(p.PremiereDate) : null;
   const movies = works.data?.filter((w) => w.Type === "Movie") ?? [];
@@ -48,9 +56,9 @@ export default function PersonPage() {
             </p>
           )}
           {p.Overview && (
-            <p className={`person-page__bio ${expanded ? "is-expanded" : ""}`} onClick={() => setExpanded((e) => !e)}>
+            <button className={`person-page__bio ${expanded ? "is-expanded" : ""}`} onClick={() => setExpanded((e) => !e)} aria-expanded={expanded}>
               {plainText(p.Overview)}
-            </p>
+            </button>
           )}
         </div>
       </header>

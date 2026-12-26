@@ -46,6 +46,38 @@
   font-size: var(--fs-h2);
   text-align: center;
 }
+.login__notice {
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+}
+.login__notice > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--silver-200);
+}
+.login__notice strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.login__notice .btn {
+  margin-top: var(--sp-3);
+}
+.login__address {
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+}
+.login__waiting {
+  font-size: var(--fs-small);
+  text-align: center;
+  color: var(--text-2);
+}
 .login__error {
   color: var(--danger);
   font-size: var(--fs-small);

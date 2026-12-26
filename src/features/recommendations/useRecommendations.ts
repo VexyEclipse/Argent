@@ -16,7 +16,8 @@ export interface UiPick {
 export interface UiResult {
   recommended: UiPick[];
   discover: UiPick[];
-  sections: { id: string; title: string; eyebrow: string; items: UiPick[] }[];
+  /** `about`: the title a "Because you watched" row goes by. */
+  sections: { id: string; title: string; eyebrow: string; items: UiPick[]; about?: BaseItem }[];
   personalised: boolean;
   topGenres: string[];
   /** Movies + series per genre in this user's library (the server's own counts are unreliable). */
@@ -45,7 +46,7 @@ function saveSnapshot(userId: string, r: UiResult) {
         v: SNAPSHOT_VERSION,
         recommended: r.recommended.map(pick),
         discover: r.discover.map(pick),
-        sections: r.sections.map((s) => ({ ...s, items: s.items.map(pick) })),
+        sections: r.sections.map((s) => ({ ...s, items: s.items.map(pick), about: s.about && trim(s.about) })),
         personalised: r.personalised,
         topGenres: r.topGenres,
         genreCounts: [...r.genreCounts],
@@ -65,6 +66,9 @@ function readSnapshot(userId: string): UiResult | null {
     return null;
   }
 }
+
+/** What the personal rows were last about ("Because you watched Amber Road"), without working them out again. */
+export const savedSections = (userId: string): string[] => (userId && readSnapshot(userId)?.sections.map((s) => `${s.eyebrow} ${s.title}`)) || [];
 
 /** Library + history are cached separately so a new watch only refetches history. */
 export function useRecommendations() {
@@ -120,7 +124,7 @@ export function useRecommendations() {
     return {
       recommended: ui(raw.recommended),
       discover: ui(raw.discover),
-      sections: raw.sections.map((s) => ({ ...s, items: ui(s.items) })),
+      sections: raw.sections.map((s) => ({ ...s, items: ui(s.items), about: s.id.startsWith("seed:") ? byId.get(s.id.slice(5)) : undefined })),
       personalised: raw.personalised,
       topGenres: [...raw.profile.genres.entries()]
         .sort((a, b) => b[1] - a[1])

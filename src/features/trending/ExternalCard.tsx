@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/Button";
 import { Artwork } from "@/components/Artwork";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { TrailerModal } from "@/features/details/Trailer";
+import { RequestTitle } from "@/features/requests/RequestTitle";
 import { Lingers } from "@/components/Lingers";
 import type { TrendEntry } from "./logic";
 import { trailerFor, useTmdbKey } from "./store";
@@ -43,6 +45,8 @@ export function ExternalCard({ entry }: { entry: TrendEntry }) {
 
 export function ExternalSheet({ entry, onClose }: { entry: TrendEntry; onClose: () => void }) {
   const { key } = useTmdbKey();
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
   const [playing, setPlaying] = useState(false);
   const trailer = useQuery({
     queryKey: ["trending-trailer", entry.key],
@@ -64,7 +68,7 @@ export function ExternalSheet({ entry, onClose }: { entry: TrendEntry; onClose: 
 
   return createPortal(
     <div className="modal-backdrop xsheet-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()} data-nav-trap>
-      <div className="modal xsheet" role="dialog" aria-modal="true" aria-label={entry.title}>
+      <div ref={box} tabIndex={-1} className="modal xsheet" role="dialog" aria-modal="true" aria-label={entry.title}>
         <div
           className={`xsheet__hero ${entry.backdrop ? "" : "xsheet__hero--blur"}`}
           style={entry.backdrop || entry.poster ? { backgroundImage: `url("${entry.backdrop ?? entry.poster}")` } : undefined}
@@ -92,6 +96,7 @@ export function ExternalSheet({ entry, onClose }: { entry: TrendEntry; onClose: 
                   Watch trailer
                 </Button>
               )}
+              <RequestTitle entry={entry} />
               <a className="btn btn--secondary btn--md" href={entry.url} target="_blank" rel="noreferrer" data-autofocus={trailer.data ? undefined : true}>
                 <Icon name="external" size={18} /> <span className="btn__label">View on {sourceName(entry)}</span>
               </a>

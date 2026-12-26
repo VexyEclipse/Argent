@@ -8,6 +8,8 @@ import { BrowseView } from "./BrowseView";
 export default function GenrePage() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  // The same genre under its other names (see mergeGenres).
+  const also = params.get("also")?.split(",").filter(Boolean) ?? [];
   const genre = useQuery({
     queryKey: ["genre", id],
     queryFn: () => client().request<BaseItem>(`/Items/${id}`, { query: { userId: client().userId } }),
@@ -28,7 +30,7 @@ export default function GenrePage() {
           role="tab"
           aria-selected={type === v}
           className={type === v ? "is-active" : ""}
-          onClick={() => setParams(v ? { type: v } : {}, { replace: true })}
+          onClick={() => setParams({ ...(also.length ? { also: also.join(",") } : {}), ...(v ? { type: v } : {}) }, { replace: true })}
         >
           {label}
         </button>
@@ -40,12 +42,12 @@ export default function GenrePage() {
     <BrowseView
       key={`${id}:${type}`}
       title={genre.data?.Name ?? "Genre"}
-      base={{ genreIds: [id], includeItemTypes: type ? [type] : ["Movie", "Series"] }}
+      base={{ genreIds: [id, ...also], includeItemTypes: type ? [type] : ["Movie", "Series"] }}
       sorts={["rating", "name", "added", "released", "random"]}
       defaultSort="rating"
       header={header}
       showGenreFilter={false}
-      queryKey={["genre", id, type]}
+      queryKey={["genre", id, also.join(), type]}
     />
   );
 }

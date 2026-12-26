@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
+import { plainError } from "@/api/errors";
 import { client } from "@/api/jellyfin";
 import { applyMatch, updateItemMetadata, type RemoteSearchResult } from "@/api/manage";
 import { randomId } from "@/api/client";
@@ -140,8 +141,6 @@ export function clearFinishedIdentify() {
   save();
 }
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
-
 function refresh() {
   const qc = queryClient;
   if (!qc) return;
@@ -167,8 +166,8 @@ async function run() {
         showToast(`Identified ${job.itemName} as ${job.match.Name ?? "the chosen title"}`);
         refresh();
       } catch (e) {
-        update(job.id, { state: "failed", error: errorText(e), finishedAt: Date.now() });
-        showToast(`Couldn't identify ${job.itemName}: ${errorText(e)}`);
+        update(job.id, { state: "failed", error: plainError(e), finishedAt: Date.now() });
+        showToast(`Couldn't identify ${job.itemName}: ${plainError(e)}`);
       }
     }
   } finally {

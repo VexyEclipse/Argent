@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { plainError } from "@/api/errors";
 import { Button } from "./Button";
 import { JellyfinMark } from "./JellyfinLogo";
 
@@ -13,12 +14,11 @@ export function EmptyState({ title, body, action }: { title: string; body?: stri
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const message = error instanceof Error ? error.message : "Something went wrong.";
+export function ErrorState({ error, onRetry, title = "Couldn't load this" }: { error: unknown; onRetry?: () => void; title?: string }) {
   return (
     <div className="state" role="alert">
-      <h3 className="state__title">Couldn't load this</h3>
-      <p className="state__body">{message}</p>
+      <h3 className="state__title">{title}</h3>
+      <p className="state__body">{plainError(error)}</p>
       {onRetry && (
         <Button variant="secondary" onClick={onRetry}>
           Try again

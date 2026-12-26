@@ -22,6 +22,8 @@ import { androidApp } from "@/platform/android";
 import { canDissolve, fadeIn } from "@/platform/motion";
 import { usePlatform } from "@/platform/platform";
 import { installSpatialNavigation } from "@/platform/spatialNavigation";
+import { linkOnScreen, notePlace, placeOf, scrollPageTo, useOwnScrollRestoration } from "./places";
+import { useSearchShortcut } from "./useSearchShortcut";
 
 type NavItem = { to: string; label: string; icon: IconName; end?: boolean; /** Left out of the mobile tab bar (it's in the account menu there). */ tabbar?: false };
 
@@ -107,17 +109,18 @@ function ProfileMenu() {
             <Link className="menu__item" to="/profile" role="menuitem">
               <Icon name="gear" size={18} /> Profile & settings
             </Link>
-            {vaultNews > 0 && (
-              <Link className="menu__item" to={VAULT_PATH} role="menuitem">
-                <Icon name="vault" size={18} /> Vault
-                <span className="menu__badge">{vaultNews} missing</span>
-              </Link>
-            )}
+            <Link className="menu__item" to={VAULT_PATH} role="menuitem">
+              <Icon name="vault" size={18} /> Vault
+              {vaultNews > 0 && <span className="menu__badge">{vaultNews} missing</span>}
+            </Link>
             {platform === "mobile" && (
               <Link className="menu__item" to="/watchlist" role="menuitem">
                 <Icon name="bookmark" size={18} /> Watchlist
               </Link>
             )}
+            <Link className="menu__item" to="/playlists" role="menuitem">
+              <Icon name="list" size={18} /> Playlists
+            </Link>
             {downloadsSupported() && (
               <Link className="menu__item" to="/downloads" role="menuitem">
                 <Icon name="download" size={18} /> Downloads
@@ -132,6 +135,9 @@ function ProfileMenu() {
             {isAdmin && (
               <>
                 <div className="menu__label">Server</div>
+                <Link className="menu__item" to="/attention" role="menuitem">
+                  <Icon name="wrench" size={18} /> Needs attention
+                </Link>
                 <a className="menu__item" href={`${client().serverUrl}/web/#/dashboard`} target="_blank" rel="noreferrer" role="menuitem">
                   <Icon name="dashboard" size={18} /> Dashboard <Icon name="external" size={14} className="menu__ext" />
                 </a>
@@ -169,15 +175,21 @@ function TogetherLink({ className = "nav__icon", size = 20 }: { className?: stri
   );
 }
 
-function DesktopNav() {
-  const nav = useNav();
-  const [solid, setSolid] = useState(false);
+/** Whether the page has moved from its top: the bar over it then needs a background. */
+function useScrolled() {
+  const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setSolid(window.scrollY > 24);
+    const on = () => setScrolled(window.scrollY > 24);
     on();
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, []);
+  return scrolled;
+}
+
+function DesktopNav() {
+  const nav = useNav();
+  const solid = useScrolled();
   return (
     <header className={`nav ${solid ? "is-solid" : ""}`}>
       <Link to="/" className="nav__brand" aria-label="Argent home">
@@ -191,7 +203,7 @@ function DesktopNav() {
         ))}
       </nav>
       <div className="nav__end">
-        <NavLink to="/search" className="nav__icon" aria-label="Search">
+        <NavLink to="/search" className="nav__icon" aria-label="Search" title="Search (press / anywhere)" aria-keyshortcuts="/ Control+K">
           <Icon name="search" size={20} />
         </NavLink>
         <TogetherLink />
@@ -203,12 +215,26 @@ function DesktopNav() {
 
 function MobileNav() {
   const nav = useNav().filter((n) => n.tabbar !== false);
+  const solid = useScrolled();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Anywhere the tab bar doesn't lead: a way back, which an app on the home screen has no
+  // button for otherwise.
+  const deeper = pathname !== "/" && pathname !== "/search" && !nav.some((n) => n.to === pathname);
+  const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/", { replace: true }));
   return (
     <>
-      <header className="mnav">
-        <Link to="/" aria-label="Argent home">
-          <JellyfinLogo size={24} />
-        </Link>
+      <header className={`mnav ${solid ? "is-solid" : ""}`}>
+        <div className="mnav__start">
+          {deeper && (
+            <button className="mnav__back" onClick={back} aria-label="Back">
+              <Icon name="chevronLeft" size={26} />
+            </button>
+          )}
+          <Link to="/" aria-label="Argent home">
+            <JellyfinLogo size={24} />
+          </Link>
+        </div>
         <div className="mnav__end">
           <TogetherLink />
           <ProfileMenu />
@@ -232,6 +258,7 @@ function TvRail() {
   const items: { to: string; label: string; icon: IconName; end?: boolean }[] = [
     { to: "/search", label: "Search", icon: "search" },
     ...nav,
+    { to: "/playlists", label: "Playlists", icon: "list" },
     ...others.map((v) => ({ to: `/library/${v.Id}`, label: v.Name, icon: "grid" as IconName })),
     ...(downloadsSupported() ? [{ to: "/downloads", label: "Downloads", icon: "download" as IconName }] : []),
     { to: "/together", label: "Devices", icon: "cast" },
@@ -289,9 +316,36 @@ function Page() {
   // Between the address changing and the new page taking over, the old page is held.
   const held = shownPath !== location.pathname;
   const last = useRef({ location, navigationType, outlet });
+
+  // Where the page on screen is, kept as it's scrolled, for coming back to it.
+  const returning = useRef(false);
+  useOwnScrollRestoration();
   useLayoutEffect(() => {
-    if (!held) last.current = { location, navigationType, outlet };
+    if (held) return;
+    const from = last.current.location;
+    last.current = { location, navigationType, outlet };
+    // The same page at a new address (a filter picked): its place goes along.
+    if (from.key !== location.key && from.pathname === location.pathname && navigationType === "REPLACE")
+      notePlace(location.key, location.pathname, { ...placeOf(from.key, from.pathname), y: window.scrollY });
   });
+  useEffect(() => {
+    const note = () => {
+      const { key, pathname } = last.current.location;
+      if (!returning.current) notePlace(key, pathname, { y: window.scrollY });
+    };
+    // Before a click or key opens something: which link it was.
+    const noteLink = (e: Event) => {
+      const link = (e.target as Element | null)?.closest?.("#main a[href]");
+      const { key, pathname } = last.current.location;
+      if (link) notePlace(key, pathname, { link: link.getAttribute("href")! });
+    };
+    window.addEventListener("scroll", note, { passive: true });
+    document.addEventListener("click", noteLink, true);
+    return () => {
+      window.removeEventListener("scroll", note);
+      document.removeEventListener("click", noteLink, true);
+    };
+  }, []);
 
   const main = useRef<HTMLElement>(null);
   const waiting = useRef<(() => void)[]>([]);
@@ -324,27 +378,40 @@ function Page() {
 
   const arrived = useRef(false);
   useLayoutEffect(() => {
-    // Not the first page: the app is already coming in from its loader.
-    if (!arrived.current) {
-      arrived.current = true;
-      return;
-    }
     if (held) return;
-    window.scrollTo({ top: 0 });
+    // Back (or Forward) goes to where you were on that page, a new page to its top.
+    const place = navigationType === "POP" ? placeOf(location.key, location.pathname) : undefined;
+    const first = !arrived.current;
+    arrived.current = true;
+    returning.current = true;
+    const stop = scrollPageTo(place?.y ?? 0, () => {
+      returning.current = false;
+      // Focus goes back to the link you opened, else to the page, so the keyboard and
+      // remote carry on from there. Not where something on the page has taken it already.
+      if (platform === "mobile" || first || (document.activeElement && document.activeElement !== document.body)) return;
+      const link = place?.link ? linkOnScreen(main.current, place.link) : null;
+      if (link) link.focus({ preventScroll: true });
+      else if (platform !== "tv") main.current?.focus({ preventScroll: true });
+    });
     for (const done of waiting.current.splice(0)) done();
+    // Not the first page: the app is already coming in from its loader.
+    if (first) return stop;
     if (dissolving.current) {
       dissolving.current = false;
-      return;
+      return stop;
     }
     const fade = fadeIn(main.current);
-    return () => fade?.cancel();
+    return () => {
+      stop();
+      fade?.cancel();
+    };
     // Runs when the page on screen changes, not on every address change.
   }, [shownPath]);
 
   const page = held ? last.current : { location, navigationType, outlet };
   const where = useMemo(() => ({ location: page.location, navigationType: page.navigationType }), [page.location, page.navigationType]);
   return (
-    <main className="shell__main" id="main" ref={main}>
+    <main className="shell__main" id="main" ref={main} tabIndex={-1}>
       {/* A broken screen keeps the navigation, so the rest of the app stays usable. */}
       <ErrorBoundary resetKey={shownPath}>
         <LocationContext.Provider value={where}>{page.outlet}</LocationContext.Provider>
@@ -357,12 +424,25 @@ export function Shell() {
   const platform = usePlatform();
   const navigate = useNavigate();
   const openPath = useCallback((path: string) => navigate(path), [navigate]);
+  useSearchShortcut();
   useUpcomingSync(openPath);
   useNewArrivalsSync();
   useVaultSync();
 
   return (
     <div className={`shell shell--${platform}`}>
+      {platform === "desktop" && (
+        <a
+          className="skip-link"
+          href="#main"
+          onClick={(e) => {
+            e.preventDefault(); // the address stays the page's
+            document.getElementById("main")?.focus();
+          }}
+        >
+          Skip to content
+        </a>
+      )}
       {platform === "desktop" && <DesktopNav />}
       {platform === "mobile" && <MobileNav />}
       {platform === "tv" && <TvRail />}

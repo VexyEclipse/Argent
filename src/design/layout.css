@@ -17,7 +17,8 @@
      dark line along the bottom edge. The scrolled state uses a shadow hairline. */
 }
 /* Colour under the gradient, not instead of it, so the change fades rather than pops. */
-.nav.is-solid {
+.nav.is-solid,
+.mnav.is-solid {
   background-color: rgb(9 9 10 / 0.86);
   backdrop-filter: blur(18px) saturate(1.1);
   box-shadow: 0 1px 0 var(--line-1);
@@ -49,6 +50,7 @@
   background: rgb(255 255 255 / 0.08);
 }
 .nav__end {
+  flex: none;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -73,6 +75,44 @@
 .nav__avatar {
   position: relative;
   border-radius: 50%;
+}
+/* A tablet held upright: the same bar, closer together, so everything stays on it. */
+@media (max-width: 940px) {
+  .nav {
+    gap: var(--sp-4);
+  }
+  .nav__links {
+    gap: 0;
+  }
+  .nav__link {
+    padding: 8px 11px;
+  }
+  .nav__end {
+    gap: var(--sp-2);
+  }
+  .nav .jf-logo__word {
+    display: none;
+  }
+}
+/* For the keyboard: past the navigation, straight to the page. Off screen until focused. */
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: var(--gutter);
+  z-index: calc(var(--z-nav) + 1);
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--silver-50);
+  color: var(--text-on-accent);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.skip-link:not(:focus) {
+  transform: translateY(-80px);
+}
+/* Focus lands on the page as a whole after going somewhere; nothing to outline. */
+.shell__main:focus-visible {
+  box-shadow: none;
 }
 /* News waiting (titles that left the library). */
 .nav__dot {
@@ -189,6 +229,22 @@
   align-items: center;
   justify-content: space-between;
   background: linear-gradient(180deg, rgb(9 9 10 / 0.85), rgb(9 9 10 / 0));
+  transition:
+    background-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.mnav__start {
+  display: flex;
+  align-items: center;
+}
+.mnav__back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  /* The arrow lines up with the page's edge; its touch area reaches past it. */
+  margin-left: -12px;
+  color: var(--text-1);
 }
 .tabbar {
   position: fixed;

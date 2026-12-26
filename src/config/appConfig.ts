@@ -3,6 +3,10 @@ export interface AppConfig {
   mediaBar: Record<string, unknown> & { lock?: string[] };
   /** A TMDB API key for everyone's Top 10 films and series (a user's own key wins). */
   tmdbApiKey?: string;
+  /** Jellyseerr's address for everyone, as people open it. A user's own address wins. */
+  jellyseerrUrl?: string;
+  /** The web server passes /seerr/ on to Jellyseerr, so requests can be made from the page. */
+  jellyseerrProxy?: boolean;
 }
 
 const FALLBACK: AppConfig = { defaultServerUrl: "", mediaBar: {} };

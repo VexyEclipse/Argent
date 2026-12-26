@@ -2,6 +2,7 @@
 // in the desktop app): the device profile the server plans the stream with, and the
 // request the player opens. Pure, covered by externalPlan.test.ts.
 
+import { trackTitle } from "@/api/format";
 import type { MediaSegment, MediaSource, MediaStream } from "@/api/types";
 import type { NativeCapabilities } from "@/platform/android";
 import type { PlayMethod } from "./streamPlan";
@@ -241,7 +242,7 @@ export function buildExternalRequest(input: {
     .map((s) => ({
       index: s.Index,
       url: input.authorise(s.DeliveryUrl!),
-      label: s.DisplayTitle || s.Language || `Subtitle ${s.Index}`,
+      label: trackTitle(s),
       language: s.Language,
       mime: MIME[(s.Codec ?? "").toLowerCase()],
     }));

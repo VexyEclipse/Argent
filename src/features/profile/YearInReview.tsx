@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems } from "@/api/jellyfin";
@@ -7,6 +7,7 @@ import type { BaseItem } from "@/api/types";
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
+import { useDialogFocus } from "@/components/useDialogFocus";
 import { isBackKey } from "@/platform/spatialNavigation";
 import { isTitle, sortRatings, type RatingsState } from "@/features/ratings/logic";
 import { computeYearReview, type WatchData } from "./watchStats";
@@ -26,6 +27,8 @@ const fmtInt = (n: number) => Math.round(n).toLocaleString();
 export function YearInReview({ data, ratings, items, years, userName, onClose }: Props) {
   const [year, setYear] = useState(years[0]);
   const [index, setIndex] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
   const review = useMemo(() => computeYearReview(data, year), [data, year]);
   const rated = useMemo(
     () => sortRatings(Object.entries(ratings.ratings), "stars", ratings.order.ids).filter(([, e]) => isTitle(e) && new Date(e.ratedAt).getFullYear() === year),
@@ -192,7 +195,7 @@ export function YearInReview({ data, ratings, items, years, userName, onClose }:
   });
 
   return (
-    <div className="yir" role="dialog" aria-modal="true" aria-label={`${year} in review`} data-nav-trap>
+    <div ref={box} tabIndex={-1} className="yir" role="dialog" aria-modal="true" aria-label={`${year} in review`} data-nav-trap>
       {backdrop && <img className="yir__bg" src={backdrop.url} alt="" aria-hidden="true" />}
       <div className="yir__scrim" />
       <div className="yir__top">
