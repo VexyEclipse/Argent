@@ -7,6 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { client } from "@/api/jellyfin";
 import type { BaseItem, User } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
+import { accountStorage, queueSave, registerSave } from "@/api/pending";
 import { readRatings } from "@/features/ratings/store";
 import { notify } from "@/platform/notify";
 import { getUsers, applyVisibility, usersByShortId } from "./access";
@@ -41,8 +42,8 @@ const FIRST_CHECK_AFTER = 20_000;
 
 export const VAULT_PATH = "/vault";
 
-const storageKey = (userId: string) => `argent.vault.${userId}`;
-const metaKey = (userId: string) => `argent.vault-meta.${userId}`;
+const storageKey = (userId: string) => accountStorage("argent.vault", userId);
+const metaKey = (userId: string) => accountStorage("argent.vault-meta", userId);
 
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
@@ -76,8 +77,6 @@ export function readVault(userId: string): VaultState {
   return state;
 }
 
-let syncTimer = 0;
-
 function write(userId: string, state: VaultState, sync = true) {
   try {
     localStorage.setItem(storageKey(userId), JSON.stringify(state));
@@ -87,8 +86,7 @@ function write(userId: string, state: VaultState, sync = true) {
   }
   emit();
   if (!sync) return;
-  window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => pushToServer(userId), 1500);
+  queueSave(PREFS_ID, userId);
 }
 
 interface DisplayPreferences {
@@ -99,34 +97,32 @@ interface DisplayPreferences {
 
 const prefsPath = `/DisplayPreferences/${PREFS_ID}`;
 
-async function pushToServer(userId: string) {
-  try {
-    const c = client();
-    const query = { userId, client: PREFS_CLIENT };
-    const current = await c.request<DisplayPreferences>(prefsPath, { query });
-    // Fold in anything another device saved meanwhile before overwriting.
-    const merged = mergeCustomPrefs(readVault(userId), current?.CustomPrefs);
-    write(userId, merged, false);
-    const body: DisplayPreferences = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), ...toCustomPrefs(merged) } };
-    await c.request<void>(prefsPath, { method: "POST", query, body });
-  } catch {
-    /* offline or older server: the local copy still works */
-  }
-}
+registerSave(PREFS_ID, async (userId, c) => {
+  const query = { userId, client: PREFS_CLIENT };
+  const current = await c.request<DisplayPreferences>(prefsPath, { query });
+  if (client() !== c) throw new Error("Profile changed");
+  // Fold in anything another device saved meanwhile before overwriting.
+  const merged = mergeCustomPrefs(readVault(userId), current?.CustomPrefs);
+  write(userId, merged, false);
+  const body: DisplayPreferences = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), ...toCustomPrefs(merged) } };
+  await c.request<void>(prefsPath, { method: "POST", query, body });
+});
 
 const pulled = new Set<string>();
 
 /** Merge what other devices saved into the local copy (once per session per user). */
 async function pullFromServer(userId: string) {
-  if (pulled.has(userId)) return;
-  pulled.add(userId);
+  if (pulled.has(storageKey(userId))) return;
+  pulled.add(storageKey(userId));
   try {
-    const prefs = await client().request<DisplayPreferences>(prefsPath, { query: { userId, client: PREFS_CLIENT } });
+    const c = client();
+    const prefs = await c.request<DisplayPreferences>(prefsPath, { query: { userId, client: PREFS_CLIENT } });
+    if (c !== client()) return;
     const local = readVault(userId);
     const merged = mergeCustomPrefs(local, prefs?.CustomPrefs);
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(userId, merged, false);
   } catch {
-    pulled.delete(userId);
+    pulled.delete(storageKey(userId));
   }
 }
 
@@ -233,7 +229,16 @@ async function reapply(userId: string, jobs: ScanResult["reapply"], users: User[
     const hideFrom = job.hiddenFrom.map((s) => byShort.get(s)).filter((u): u is User => Boolean(u) && u!.Id !== owner?.Id);
     if (!hideFrom.length) continue;
     const failed = await applyVisibility([{ Id: job.itemId }], hideFrom, owner?.Id).catch(() => [job.itemId]);
-    if (!failed.length) write(userId, setVisibility(readVault(userId), job.itemId, hideFrom.map((u) => shortId(u.Id)), owner ? shortId(owner.Id) : undefined));
+    if (!failed.length)
+      write(
+        userId,
+        setVisibility(
+          readVault(userId),
+          job.itemId,
+          hideFrom.map((u) => shortId(u.Id)),
+          owner ? shortId(owner.Id) : undefined,
+        ),
+      );
   }
 }
 
@@ -244,19 +249,35 @@ export function checkVault(userId: string, admin: boolean): Promise<CheckOutcome
   const job = (async (): Promise<CheckOutcome> => {
     setStatus({ checking: true, error: null });
     try {
+      const session = client();
       await pullFromServer(userId);
-      const ratings = readRatings(userId).ratings;
+      const { ratings, removed } = readRatings(userId);
       const users = admin ? await getUsers().catch(() => null) : null;
       const titles = await readLibrary({ tags: admin, ratingOf: (id) => ratings[id]?.stars });
+      if (client() !== session) throw new Error("Profile changed");
+      for (const t of titles) if (removed[t.id] && !ratings[t.id]) t.ratingRemoved = true;
       const current = readVault(userId);
       const inLibrary = Object.values(current.entries).filter((e) => !e.missing).length;
       // Nothing at all while the Vault knows a library full of titles: far more likely a
       // server hiccup than everything gone at once. Try again later rather than raise alarms.
       if (!titles.length && inLibrary >= 5) throw new Error("The server didn't list any titles. Trying again later.");
       const result = applyScan(current, titles, Date.now(), { tags: admin, users: users?.map((u) => shortId(u.Id)) });
+      // Quarantine an abrupt loss for one more matching scan.
+      const suspect = metaKey(userId) + ".suspect";
+      const losses = result.newlyMissing;
+      const groups = new Map<string, number>();
+      for (const row of losses) groups.set(row.root ?? "Library", (groups.get(row.root ?? "Library") ?? 0) + 1);
+      const signature = JSON.stringify(losses.map((e) => e.id).sort());
+      const report = [...groups].map(([k, n]) => k + " · " + n + " unavailable").join(", ");
+      if (losses.length >= 5 && localStorage.getItem(suspect) !== signature) {
+        localStorage.setItem(suspect, signature);
+        throw new Error("Check storage before rescanning. Last good scan retained. " + report);
+      }
+      localStorage.removeItem(suspect);
       write(userId, pruneRemoved(result.state), result.changed);
       writeMeta(userId, { checkedAt: Date.now() });
-      announce(result.newlyMissing.filter((e) => !e.hidden));
+      if (losses.length < 5) announce(losses.filter((e) => !e.hidden));
+      else notify({ title: "Library changes", body: report, path: VAULT_PATH, tag: "vault-missing" });
       if (users && result.reapply.length) await reapply(userId, result.reapply, users);
       const present = Object.entries(readVault(userId).entries).filter(([, e]) => !e.missing);
       void keepPosters(
@@ -383,4 +404,12 @@ export function importVaultFile(userId: string, text: string): number | null {
   const { state, added } = importInto(readVault(userId), incoming);
   write(userId, state);
   return added;
+}
+
+export function resetInventory(id: string, series: string) {
+  const state = readVault(id);
+  const key = keyOfItem(state, series);
+  if (!key) return;
+  const entry = state.entries[key];
+  write(id, { ...state, entries: { ...state.entries, [key]: { ...entry, peak: undefined, prior: undefined, most: entry.episodes, at: Date.now() } } });
 }

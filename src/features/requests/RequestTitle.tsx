@@ -1,3 +1,4 @@
+import { plans } from "@/features/hub/state";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { plainError } from "@/api/errors";
@@ -41,6 +42,12 @@ function Ask({ entry, target, address }: { entry: TrendEntry; target: SeerrTarge
     setBusy(true);
     try {
       const going = await requestTitle(target, which, seasons);
+      const old = plans.read(target.userId)[entry.key];
+      plans.set(target.userId, entry.key, {
+        entry,
+        state: going ? "Requested" : "Awaiting approval",
+        date: old?.date ?? (entry as TrendEntry & { date?: string }).date,
+      });
       showToast(going ? `Requested ${which.title}. It's on its way.` : `Requested ${which.title}. Someone has to approve it first.`);
       setOpen(false);
     } catch (e) {

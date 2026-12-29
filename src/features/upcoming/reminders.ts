@@ -36,7 +36,11 @@ export function useReminder(item: Pick<BaseItem, "Id" | "Name" | "Type" | "Statu
     }
     reminders.set(user.Id, item.Id, { name: item.Name, at: Date.now() });
     const allowed = await askToNotify();
-    showToast(allowed ? `We'll let you know when new episodes of ${item.Name} arrive` : `Reminder set. Notifications are blocked here, so it will show while Argent is open.`);
+    showToast(
+      allowed
+        ? `We'll let you know when new episodes of ${item.Name} arrive`
+        : `Reminder set. Notifications are blocked here, so it will show while Argent is open.`,
+    );
   };
   return { on, toggle };
 }
@@ -59,5 +63,13 @@ export function writeAnnounced(userId: string, value: Record<string, string>) {
     localStorage.setItem(announcedKey(userId), JSON.stringify(value));
   } catch {
     /* ignore */
+  }
+}
+
+export function relinkReminder(id: string, from: string, to: string) {
+  const data = reminders.read(id);
+  if (data[from] && !data[to]) {
+    reminders.set(id, to, data[from]);
+    reminders.remove(id, from);
   }
 }

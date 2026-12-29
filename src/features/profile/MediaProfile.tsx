@@ -275,12 +275,14 @@ function BackupPanel({ userId, entries, items }: { userId: string; entries: [str
   const file = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState<string[]>([]);
+  const [proposal, review] = useState<Awaited<ReturnType<typeof matchRows>>>();
   const [busy, setBusy] = useState(false);
   const day = new Date().toISOString().slice(0, 10);
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     setUnmatched([]);
+    review(undefined);
     const text = await f.text();
     const json = fromJson(text);
     if (json) {
@@ -297,18 +299,8 @@ function BackupPanel({ userId, entries, items }: { userId: string; entries: [str
     setStatus(`Matching 0 of ${rows.length} against your library…`);
     try {
       const result = await matchRows(rows, (done) => setStatus(`Matching ${done} of ${rows.length} against your library…`));
-      const changed = importRatings(userId, result.state);
-      const kept = result.matched - changed;
-      const missing = result.unmatched.length;
-      setStatus(
-        [
-          `Imported ${changed} of ${rows.length}.`,
-          kept ? `${kept} already had a newer rating here.` : "",
-          missing ? `${missing} ${missing === 1 ? "isn't" : "aren't"} in your library:` : "",
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
+      review(result);
+      setStatus(result.matched + " matched. " + result.unmatched.length + " unavailable or ambiguous. Review the matches before applying.");
       setUnmatched(result.unmatched);
     } finally {
       setBusy(false);
@@ -324,6 +316,41 @@ function BackupPanel({ userId, entries, items }: { userId: string; entries: [str
           reviews.csv or diary.csv).
         </p>
       </div>
+      {proposal && (
+        <div>
+          <details>
+            <summary>Review {proposal.matched} matched titles</summary>
+            {Object.values(proposal.state.ratings).map((r, i) => (
+              <div key={i}>
+                {r.name} · {r.stars}/10
+              </div>
+            ))}
+          </details>
+          <div className="studio-actions">
+            <button
+              className="chip"
+              onClick={() => {
+                review(undefined);
+                setStatus("Import cancelled.");
+                setUnmatched([]);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="chip"
+              disabled={!proposal.matched}
+              onClick={() => {
+                const changed = importRatings(userId, proposal.state);
+                setStatus("Updated " + changed + " ratings. Newer scores were kept.");
+                review(undefined);
+              }}
+            >
+              Import matched ratings
+            </button>
+          </div>
+        </div>
+      )}
       <div className="mp-backup__actions">
         <Button
           variant="secondary"

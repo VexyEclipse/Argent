@@ -371,6 +371,12 @@
   z-index: 4;
   padding-bottom: 8px;
 }
+/* Opened from the top bar. */
+.pmenu--top {
+  top: calc(80px + env(safe-area-inset-top));
+  bottom: auto;
+  z-index: 4;
+}
 .pmenu--wide {
   width: min(440px, calc(100vw - 32px));
 }

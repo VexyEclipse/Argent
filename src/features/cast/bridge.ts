@@ -1,10 +1,13 @@
 // Google Cast (Chromecast) through the app shells: the desktop app's electron/cast.cjs
 // and the Android app's CastBridge.java speak the Cast protocol; the page sees one small
-// API. Null in a browser (Safari has no Cast, and Chrome's sender SDK needs https) and in
-// app versions from before Cast.
+// API. A browser can't cast by itself (Safari has no Cast, and Chrome's sender SDK needs
+// https), so there the computer serving the page does it, if it's set up to (web.ts).
 
+import { useEffect, useState } from "react";
+import { loadAppConfig } from "@/config/appConfig";
 import { desktop } from "@/platform/desktop";
 import { androidApp, onNativeEvent } from "@/platform/android";
+import { fromWeb } from "./web";
 
 export interface CastDevice {
   id: string;
@@ -21,6 +24,8 @@ export interface CastStatus {
   appId: string | null;
   /** The device's own volume (0–1). */
   volume: { level: number; muted: boolean } | null;
+  /** The address, on the device's network, of the computer casting to it. Not told by the Android app. */
+  address?: string | null;
 }
 
 export interface CastMessage {
@@ -126,8 +131,32 @@ function fromAndroid(a: AndroidCast): CastBridge {
 const desktopCast = desktop as unknown as Partial<DesktopCast> | null;
 const androidCast = androidApp as unknown as Partial<AndroidCast> | null;
 
-export const castBridge: CastBridge | null = desktopCast?.castScan
+const appBridge: CastBridge | null = desktopCast?.castScan
   ? fromDesktop(desktopCast as DesktopCast)
   : androidCast?.castScan
     ? fromAndroid(androidCast as AndroidCast)
     : null;
+
+/** Whether the computer that serves the page does the casting, rather than an app. */
+export const castsThroughWeb = !appBridge;
+
+let loading: Promise<CastBridge | null> | null = null;
+
+/** How this copy of Argent casts; null where it can't. */
+export function loadCastBridge(): Promise<CastBridge | null> {
+  loading ??= appBridge ? Promise.resolve(appBridge) : loadAppConfig().then((config) => (config.castProxy ? fromWeb() : null));
+  return loading;
+}
+
+export function useCastBridge(): CastBridge | null {
+  const [bridge, setBridge] = useState(appBridge);
+  useEffect(() => {
+    if (appBridge) return;
+    let live = true;
+    loadCastBridge().then((b) => live && setBridge(b));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return bridge;
+}

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { finishSaves } from "@/api/pending";
 import { ApiError, JellyfinClient } from "@/api/client";
 import { getMe, getPublicInfo, logout, setClient } from "@/api/jellyfin";
 import type { AuthenticationResult, User } from "@/api/types";
@@ -68,7 +69,10 @@ const userKey = (a: Pick<Account, "serverId" | "userId">) => `argent.user.${acco
 
 function rememberUser(a: Pick<Account, "serverId" | "userId">, user: User) {
   try {
-    localStorage.setItem(userKey(a), JSON.stringify({ Id: user.Id, Name: user.Name, ServerId: user.ServerId, PrimaryImageTag: user.PrimaryImageTag, Configuration: user.Configuration }));
+    localStorage.setItem(
+      userKey(a),
+      JSON.stringify({ Id: user.Id, Name: user.Name, ServerId: user.ServerId, PrimaryImageTag: user.PrimaryImageTag, Configuration: user.Configuration }),
+    );
   } catch {
     /* ignore */
   }
@@ -122,7 +126,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
           // Token revoked server-side: forget it.
           persist(loadAccounts().filter((a) => accountKey(a) !== accountKey(target)));
           setProblem({ kind: "expired", account: target });
-        } else if (!(error instanceof ApiError) && hasOfflineContent?.(target)) {
+        } else if ((!(error instanceof ApiError) || [408, 502, 503, 504].includes(error.status)) && hasOfflineContent?.(target)) {
           // Unreachable (no network, server down) with downloads to watch: offline mode.
           setClient(c);
           setAccount(target);
@@ -160,7 +164,9 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
 
   // Any 401 from the API means the session ended elsewhere.
   useEffect(() => {
-    const onUnauthorized = () => {
+    const onUnauthorized = (event: Event) => {
+      const source = (event as CustomEvent).detail;
+      if (source && (source.userId !== account?.userId || source.serverUrl !== account?.serverUrl)) return;
       if (status !== "signedIn") return;
       if (account) setProblem({ kind: "expired", account });
       setStatus("signedOut");
@@ -205,6 +211,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
   const switchAccount = useCallback(
     async (target: Account) => {
       setStatus("loading");
+      await finishSaves();
       if (!(await activate(target))) setStatus("signedOut");
     },
     [activate],
@@ -214,6 +221,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
     async ({ forget = true }: { forget?: boolean } = {}) => {
       if (account) {
         try {
+          await finishSaves();
           await logout(new JellyfinClient(account.serverUrl, account.accessToken, account.userId));
         } catch {
           /* server may be unreachable; still sign out locally */
@@ -251,7 +259,12 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
   }, [queryClient]);
 
   const reconnect = useCallback(async () => {
-    if (account) await activate(account);
+    if (account && !(await activate(account))) {
+      setClient(null);
+      setAccount(null);
+      setUser(null);
+      setStatus("signedOut");
+    }
   }, [account, activate]);
 
   const refreshUser = useCallback(async () => {

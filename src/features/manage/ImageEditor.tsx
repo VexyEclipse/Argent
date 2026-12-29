@@ -1,3 +1,5 @@
+import { originals } from "./artworkHistory";
+import { logEvent } from "@/features/diagnostics/log";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { plainError } from "@/api/errors";
@@ -24,6 +26,9 @@ export function ImageEditor({ item }: { item: BaseItem }) {
   const [searching, setSearching] = useState(false);
   const [allLanguages, setAllLanguages] = useState(false);
   const [busy, setBusy] = useState(false);
+  const storeKey = JSON.stringify([client().serverUrl, client().userId, item.Id]);
+  const history = useQuery({ queryKey: ["manage", "originals", storeKey], queryFn: () => originals(storeKey), retry: false });
+  const [preview, view] = useState<RemoteImage>();
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const meta = types.find((t) => t.type === type)!;
@@ -43,11 +48,33 @@ export function ImageEditor({ item }: { item: BaseItem }) {
     showToast(message);
   };
 
-  const attempt = async (fn: () => Promise<unknown>, message: string) => {
+  const attempt = async (fn: () => Promise<unknown>, message: string, index = 0) => {
     setBusy(true);
     setError(null);
     try {
+      const owner = client();
+      if (images.isPending || images.isError) throw new Error("Wait for the current artwork before editing.");
+      if (current.length) {
+        const response = await fetch(
+          owner.imageUrl(item.Id, type as ImageType, {
+            index: type === "Backdrop" ? index : undefined,
+            quality: 100,
+            tag: current.find((s) => (s.ImageIndex ?? 0) === index)?.ImageTag,
+          }),
+          { headers: { Authorization: owner.authorizationHeader() } },
+        );
+        const data = await response.blob();
+        if (!response.ok || !data.type.startsWith("image/")) throw new Error("Cannot back up the original. No change was made.");
+        try {
+          const entries = await originals(storeKey, { type, at: Date.now(), file: new File([data], "original", { type: data.type }) });
+          qc.setQueryData(["manage", "originals", storeKey], entries);
+        } catch {
+          throw new Error("Cannot save the original on this device. Check your storage. The image was left unchanged.");
+        }
+      }
+      if (owner !== client()) throw new Error("Profile changed");
       await fn();
+      logEvent("artwork", message + " · " + item.Id + " · " + type);
       await changed(message);
     } catch (e) {
       setError(plainError(e));
@@ -56,10 +83,37 @@ export function ImageEditor({ item }: { item: BaseItem }) {
     }
   };
 
-  const pick = (img: RemoteImage) => img.Url && attempt(() => downloadRemoteImage(item.Id, type, img.Url!), `${meta.label} updated`);
+  const pick = (img: RemoteImage) => view(img);
+  const applyImage = (img: RemoteImage) => img.Url && attempt(() => downloadRemoteImage(item.Id, type, img.Url!), `${meta.label} updated`);
 
   return (
     <Dialog title="Edit images" subtitle={item.SeriesName ? `${item.SeriesName} · ${item.Name}` : item.Name} wide busy={busy}>
+      {preview?.Url && (
+        <div>
+          <img src={preview.Url} alt="Proposed artwork" referrerPolicy="no-referrer" style={{ maxHeight: 280, maxWidth: "100%" }} />
+          <button
+            className="chip"
+            disabled={busy}
+            onClick={() => {
+              void applyImage(preview);
+              view(undefined);
+            }}
+          >
+            Use this image
+          </button>
+          <button className="chip" onClick={() => view(undefined)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {history.data
+        ?.filter((h) => h.type === type)
+        .map((h) => (
+          <button key={h.at} className="chip" disabled={busy} onClick={() => void attempt(() => uploadItemImage(item.Id, type, h.file), "Artwork restored")}>
+            Restore {type} · {new Date(h.at).toLocaleString()}
+          </button>
+        ))}
+      {!!history.data?.length && <p>This device keeps the last six originals for this title. Restoring a backdrop adds it to the gallery.</p>}
       {types.length > 1 && (
         <div className="tabs mimg__tabs" role="tablist" aria-label="Image type">
           {types.map((t) => (
@@ -70,6 +124,7 @@ export function ImageEditor({ item }: { item: BaseItem }) {
               className={type === t.type ? "is-active" : ""}
               onClick={() => {
                 setType(t.type);
+                view(undefined);
                 setSearching(false);
               }}
             >
@@ -87,7 +142,11 @@ export function ImageEditor({ item }: { item: BaseItem }) {
             {current.map((img) => (
               <figure className="mimg__tile" key={`${img.ImageType}-${img.ImageIndex ?? 0}-${img.ImageTag}`}>
                 <img
-                  src={client().imageUrl(item.Id, type as ImageType, { tag: img.ImageTag, index: type === "Backdrop" ? (img.ImageIndex ?? 0) : undefined, maxWidth: 480 })}
+                  src={client().imageUrl(item.Id, type as ImageType, {
+                    tag: img.ImageTag,
+                    index: type === "Backdrop" ? (img.ImageIndex ?? 0) : undefined,
+                    maxWidth: 480,
+                  })}
                   alt=""
                   className={type === "Logo" ? "is-logo" : ""}
                 />
@@ -98,7 +157,13 @@ export function ImageEditor({ item }: { item: BaseItem }) {
                     size="sm"
                     icon="trash"
                     disabled={busy}
-                    onClick={() => attempt(() => deleteItemImage(item.Id, type, type === "Backdrop" ? (img.ImageIndex ?? 0) : undefined), `${meta.label} removed`)}
+                    onClick={() =>
+                      attempt(
+                        () => deleteItemImage(item.Id, type, type === "Backdrop" ? (img.ImageIndex ?? 0) : undefined),
+                        `${meta.label} removed`,
+                        img.ImageIndex ?? 0,
+                      )
+                    }
                   >
                     Remove
                   </Button>
@@ -151,7 +216,11 @@ export function ImageEditor({ item }: { item: BaseItem }) {
                   <span className="mimg__meta">
                     <span>{img.ProviderName}</span>
                     <span>
-                      {[img.Width && img.Height ? `${img.Width}×${img.Height}` : "", img.Language?.toUpperCase(), img.CommunityRating ? `★ ${img.CommunityRating.toFixed(1)}` : ""]
+                      {[
+                        img.Width && img.Height ? `${img.Width}×${img.Height}` : "",
+                        img.Language?.toUpperCase(),
+                        img.CommunityRating ? `★ ${img.CommunityRating.toFixed(1)}` : "",
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
@@ -160,7 +229,9 @@ export function ImageEditor({ item }: { item: BaseItem }) {
               ))}
             </div>
           ) : (
-            <p className="muted mimg__none">No {meta.label.toLowerCase()} found online{allLanguages ? "" : " in your language. Try all languages"}.</p>
+            <p className="muted mimg__none">
+              No {meta.label.toLowerCase()} found online{allLanguages ? "" : " in your language. Try all languages"}.
+            </p>
           )}
         </section>
       )}

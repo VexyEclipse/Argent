@@ -33,6 +33,7 @@ export type Menu =
   | "sleep"
   | "shortcuts"
   | "info"
+  | "cast"
   | null;
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -41,8 +42,17 @@ const METHOD_LABELS = { DirectPlay: "Direct Play", DirectStream: "Direct Stream"
 
 const speedLabel = (rate: number) => (rate === 1 ? "Normal" : `${rate}×`);
 
-/** The top bar: back, title, playback info. */
-export function TopBar(props: { item: BaseItem | undefined; menu: Menu; setMenu: (m: Menu) => void; onBack: () => void; badge?: ReactNode; onMouseUp: (e: React.MouseEvent) => void }) {
+/** The top bar: back, title, casting, playback info. */
+export function TopBar(props: {
+  item: BaseItem | undefined;
+  menu: Menu;
+  setMenu: (m: Menu) => void;
+  onBack: () => void;
+  badge?: ReactNode;
+  /** This title can be moved to a Chromecast. */
+  canCast: boolean;
+  onMouseUp: (e: React.MouseEvent) => void;
+}) {
   const { item, menu, setMenu } = props;
   const logo = item ? logoImage(item, 500) : null;
   const filler = useFillerIds(item?.Type === "Episode" ? item.SeriesId : undefined);
@@ -69,6 +79,19 @@ export function TopBar(props: { item: BaseItem | undefined; menu: Menu; setMenu:
         )}
       </div>
       {props.badge}
+      {props.canCast && (
+        <button
+          className={`pc__btn pc__menu-trigger ${menu === "cast" ? "is-active" : ""}`}
+          onClick={() => setMenu(menu === "cast" ? null : "cast")}
+          aria-label="Play on a TV"
+          aria-haspopup="dialog"
+          aria-expanded={menu === "cast"}
+          title="Play on a TV"
+          data-menu="cast"
+        >
+          <Icon name="cast" size={22} />
+        </button>
+      )}
       <button
         className={`pc__btn pc__menu-trigger ${menu === "info" ? "is-active" : ""}`}
         onClick={() => setMenu(menu === "info" ? null : "info")}

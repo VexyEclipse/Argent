@@ -369,6 +369,14 @@ export function moveFocus(dir: Direction): boolean {
   const inRail = Boolean(rail?.contains(current));
   const offRail = !horizontal && !inRail ? rail : null;
   let best = nearest(pool, current, dir, card, offRail) ?? (card && dir !== "left" ? nearest(pool, current, dir, offRail) : null);
+  // A full-width search box would otherwise align with a middle or right-hand filter.
+  if (dir === "down" && current.matches(".search__input")) {
+    const filters = scope.querySelector<HTMLElement>(".search__filters");
+    const selected = filters?.querySelector<HTMLElement>(".is-active");
+    if (filters) best = selected && visible(selected) ? selected : (firstVisible(filters) ?? best);
+  } else if (dir === "down" && current.closest(".search__filters") && best?.closest(".grid")) {
+    best = firstVisible(best.closest(".grid")!) ?? best;
+  }
   // Left with nothing further that way (a row's first card, a page's left edge) opens the
   // rail, on the page you're on.
   if (dir === "left" && rail && !inRail && (!best || rail.contains(best))) best = railEntry(rail, current);

@@ -17,6 +17,7 @@ export interface IndexEntry {
   ids: Record<string, string>;
   minutes?: number;
   anime: boolean;
+  animeLibraries?: string[];
 }
 
 const PAGE = 2000;
@@ -37,7 +38,10 @@ export async function fetchLibraryIndex(animeLibraryIds: string[]): Promise<Inde
     allIds({ ...LIGHT, includeItemTypes: ["Movie", "Series"], fields: ["ProviderIds", "OriginalTitle"] }),
     ...animeLibraryIds.map((parentId) => allIds({ ...LIGHT, parentId, includeItemTypes: ["Movie", "Series"] })),
   ]);
-  const anime = new Set(animeLists.flat().map((i) => i.Id));
+  const anime = new Map<string, string[]>();
+  animeLists.forEach((items, i) => {
+    for (const t of items) anime.set(t.Id, [...(anime.get(t.Id) ?? []), animeLibraryIds[i]]);
+  });
   return items
     .filter((i) => i.Type === "Movie" || i.Type === "Series")
     .map((i) => ({
@@ -49,6 +53,7 @@ export async function fetchLibraryIndex(animeLibraryIds: string[]): Promise<Inde
       ids: i.ProviderIds ?? {},
       minutes: i.RunTimeTicks ? i.RunTimeTicks / TICKS_PER_MINUTE : undefined,
       anime: anime.has(i.Id),
+      animeLibraries: anime.get(i.Id),
     }));
 }
 

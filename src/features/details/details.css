@@ -335,7 +335,7 @@ html[data-platform="tv"] .hero__actions .btn--icon:focus-visible::after {
 .info__table {
   margin: var(--sp-4) 0 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 0 var(--sp-10);
   max-width: 1200px;
 }
@@ -828,7 +828,8 @@ html[data-platform="mobile"] .person-page__header {
   gap: var(--sp-5);
 }
 html[data-platform="mobile"] .info__row {
-  grid-template-columns: 90px 1fr;
+  overflow-wrap: anywhere;
+  grid-template-columns: 90px minmax(0, 1fr);
 }
 
 /* ---------- TV ---------- */
@@ -1047,5 +1048,27 @@ html[data-platform="mobile"] .jump__panel {
   0%,
   45% {
     background: rgb(255 255 255 / 0.12);
+  }
+}
+
+@media (max-width: 360px) {
+  html[data-platform="mobile"] .episode {
+    grid-template-columns: minmax(80px, 36%) minmax(0, 1fr);
+  }
+  html[data-platform="mobile"] .episode__head {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 460px) {
+  html[data-platform="mobile"] .seasons__head,
+  html[data-platform="mobile"] .seasons__actions {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  html[data-platform="mobile"] .seasons__actions .chip {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 10px;
   }
 }

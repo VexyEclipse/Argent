@@ -1,14 +1,15 @@
 // Recommendation feedback (dismissals, impressions). Stored locally for speed and
 // mirrored to the user's Jellyfin DisplayPreferences so it follows them across devices.
 
+import { accountStorage, queueSave, registerSave } from "@/api/pending";
 import { client } from "@/api/jellyfin";
-import type { Feedback } from "./engine";
+import { noteOpened, noteShown, type Feedback } from "./engine";
 
 const PREFS_ID = "argent-recommendations";
 const PREFS_CLIENT = "Argent";
 const DAY = 86_400_000;
 
-const key = (userId: string) => `argent.rec.${userId}`;
+const key = (userId: string) => accountStorage("argent.rec", userId);
 const empty = (): Feedback => ({ dismissed: {}, impressions: {} });
 
 let listeners = new Set<() => void>();
@@ -40,7 +41,39 @@ function prune(f: Feedback, now = Date.now()): Feedback {
   return { dismissed: f.dismissed, impressions };
 }
 
-let syncTimer = 0;
+const undoKey = (id: string) => accountStorage("argent.rec.undone", id);
+function removed(id: string): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(undoKey(id)) || "{}");
+  } catch {
+    return {};
+  }
+}
+function forget(id: string, keys: string[]) {
+  const undo = removed(id);
+  for (const k of keys) undo[k] = Date.now();
+  try {
+    localStorage.setItem(undoKey(id), JSON.stringify(undo));
+  } catch {
+    /* local only */
+  }
+}
+function reconcile(id: string, prefs?: Record<string, string | null>) {
+  const read = (k: string): Record<string, number> => JSON.parse(prefs?.[k] || "{}");
+  const latest = (a: Record<string, number>, b: Record<string, number>) => {
+    const out = { ...a };
+    for (const [k, v] of Object.entries(b)) if (Number.isFinite(v)) out[k] = Math.max(out[k] || 0, v);
+    return out;
+  };
+  const undo = latest(removed(id), read("undone"));
+  const f = readFeedback(id);
+  f.dismissed = latest(f.dismissed, read("dismissed"));
+  for (const [k, v] of Object.entries(undo)) if (v >= f.dismissed[k]) delete f.dismissed[k];
+  localStorage.setItem(undoKey(id), JSON.stringify(undo));
+  writeImpressions(id, f);
+  emit();
+  return { dismissed: JSON.stringify(f.dismissed), undone: JSON.stringify(undo) };
+}
 
 function write(userId: string, f: Feedback) {
   const pruned = prune(f);
@@ -50,8 +83,7 @@ function write(userId: string, f: Feedback) {
     /* ignore */
   }
   emit();
-  window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => pushToServer(userId, pruned), 1500);
+  queueSave(PREFS_ID, userId);
 }
 
 interface DisplayPreferences {
@@ -60,39 +92,21 @@ interface DisplayPreferences {
   [k: string]: unknown;
 }
 
-async function pushToServer(userId: string, f: Feedback) {
-  try {
-    const c = client();
-    const path = `/DisplayPreferences/${PREFS_ID}`;
-    const query = { userId, client: PREFS_CLIENT };
-    const current = await c.request<DisplayPreferences>(path, { query });
-    const body: DisplayPreferences = {
-      ...current,
-      CustomPrefs: { ...(current?.CustomPrefs ?? {}), dismissed: JSON.stringify(f.dismissed) },
-    };
-    await c.request<void>(path, { method: "POST", query, body });
-  } catch {
-    /* offline or older server: local copy still works */
-  }
-}
-
-/** Merge dismissals saved on the server (from other devices) into the local copy. */
+const path = "/DisplayPreferences/" + PREFS_ID;
+registerSave(PREFS_ID, async (userId, c) => {
+  const query = { userId, client: PREFS_CLIENT };
+  const prefs = await c.request<DisplayPreferences>(path, { query });
+  if (client() !== c) throw new Error("Profile changed");
+  const merged = reconcile(userId, prefs?.CustomPrefs);
+  await c.request(path, { method: "POST", query, body: { ...prefs, CustomPrefs: { ...prefs?.CustomPrefs, ...merged } } });
+});
 export async function pullFromServer(userId: string) {
   try {
-    const prefs = await client().request<DisplayPreferences>(`/DisplayPreferences/${PREFS_ID}`, { query: { userId, client: PREFS_CLIENT } });
-    const remote = JSON.parse(prefs?.CustomPrefs?.dismissed || "{}") as Record<string, number>;
-    const local = readFeedback(userId);
-    const merged = { ...remote, ...local.dismissed };
-    if (Object.keys(merged).length !== Object.keys(local.dismissed).length) {
-      try {
-        localStorage.setItem(key(userId), JSON.stringify({ ...local, dismissed: merged }));
-      } catch {
-        /* ignore */
-      }
-      emit();
-    }
+    const c = client();
+    const prefs = await c.request<DisplayPreferences>(path, { query: { userId, client: PREFS_CLIENT } });
+    if (client() === c) reconcile(userId, prefs?.CustomPrefs);
   } catch {
-    /* ignore */
+    /* offline */
   }
 }
 
@@ -104,29 +118,20 @@ export function dismiss(userId: string, itemId: string) {
 
 export function undoDismiss(userId: string, itemId: string) {
   const f = readFeedback(userId);
+  forget(userId, [itemId]);
   delete f.dismissed[itemId];
   write(userId, f);
 }
 
 export function clearDismissed(userId: string) {
   const f = readFeedback(userId);
+  forget(userId, Object.keys(f.dismissed));
   f.dismissed = {};
   write(userId, f);
 }
 
-/** Count an impression at most once per day per title. */
-export function recordImpressions(userId: string, itemIds: string[]) {
-  const f = readFeedback(userId);
-  const now = Date.now();
-  let changed = false;
-  for (const id of itemIds) {
-    const cur = f.impressions[id];
-    if (cur && now - cur.last < DAY) continue;
-    f.impressions[id] = { count: (cur?.count ?? 0) + 1, last: now, clicked: cur?.clicked };
-    changed = true;
-  }
-  if (!changed) return;
-  // Impressions don't change what's on screen right now; skip the re-render.
+/** Impressions only count from tomorrow, so there's nothing on screen to update. */
+function writeImpressions(userId: string, f: Feedback) {
   try {
     localStorage.setItem(key(userId), JSON.stringify(prune(f)));
   } catch {
@@ -134,15 +139,18 @@ export function recordImpressions(userId: string, itemIds: string[]) {
   }
 }
 
+/** These picks have been on screen, long enough to be looked at. */
+export function recordImpressions(userId: string, itemIds: string[]) {
+  const f = readFeedback(userId);
+  const now = Date.now();
+  for (const id of itemIds) f.impressions[id] = noteShown(f.impressions[id], now);
+  writeImpressions(userId, f);
+}
+
 export function recordOpen(userId: string, itemId: string) {
   const f = readFeedback(userId);
-  const cur = f.impressions[itemId];
-  f.impressions[itemId] = { count: cur?.count ?? 0, last: Date.now(), clicked: true };
-  try {
-    localStorage.setItem(key(userId), JSON.stringify(prune(f)));
-  } catch {
-    /* ignore */
-  }
+  f.impressions[itemId] = noteOpened(f.impressions[itemId], Date.now());
+  writeImpressions(userId, f);
 }
 
 export function resetFeedbackListeners() {

@@ -1,5 +1,6 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { undoSteps } from "./watched";
+import { refreshWatched, undoSteps } from "./watched";
 
 const never = { Id: "never", UserData: { Played: false, PlaybackPositionTicks: 0, PlayCount: 0 } };
 const partWay = { Id: "part", UserData: { Played: false, PlaybackPositionTicks: 500, PlayCount: 1, LastPlayedDate: "2026-01-02" } };
@@ -23,5 +24,23 @@ describe("undoing a season marked watched or unwatched", () => {
   it("copes with an item that has no watch state", () => {
     expect(undoSteps([{ Id: "x" }], true)).toEqual([{ id: "x", clear: true, data: undefined }]);
     expect(undoSteps([{ Id: "x" }], false)).toEqual([]);
+  });
+});
+
+describe("after marking something watched", () => {
+  it("asks for your history again, even while it's being fetched for the first time", async () => {
+    const qc = new QueryClient();
+    const answers: ((history: string) => void)[] = [];
+    const queryFn = () => new Promise<string>((resolve) => answers.push(resolve));
+    const stop = new QueryObserver(qc, { queryKey: ["rec", "history", "me"], queryFn }).subscribe(() => {});
+    expect(answers).toHaveLength(1);
+    refreshWatched(qc);
+    await new Promise((done) => setTimeout(done, 5));
+    expect(answers).toHaveLength(2);
+    answers[0]("before");
+    answers[1]("after");
+    await new Promise((done) => setTimeout(done, 5));
+    expect(qc.getQueryData(["rec", "history", "me"])).toBe("after");
+    stop();
   });
 });

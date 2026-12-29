@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
@@ -12,6 +12,21 @@ export function OfflineShell() {
   const { account, reconnect } = useAuth();
   const platform = usePlatform();
   const [trying, setTrying] = useState(false);
+  useEffect(() => {
+    if (trying) return;
+    const retry = () => {
+      if (navigator.onLine && !document.hidden) {
+        setTrying(true);
+        void reconnect().finally(() => setTrying(false));
+      }
+    };
+    const timer = window.setInterval(retry, 60000);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [trying, reconnect]);
   return (
     <div className={`shell shell--${platform} offline-shell`}>
       <header className="offline-bar">

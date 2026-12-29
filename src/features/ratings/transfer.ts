@@ -137,25 +137,24 @@ export function rowsFromCsv(text: string): ImportRow[] {
   return out;
 }
 
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/&/g, "and")
-    .replace(/[^a-z0-9]+/g, "");
+import { normaliseTitle as norm } from "@/api/titles";
 
 /** The library title a CSV row refers to: provider id first, then title and year. */
 export function pickMatch(row: ImportRow, candidates: BaseItem[]): BaseItem | null {
-  const byId = candidates.find(
-    (c) => (row.tmdb && c.ProviderIds?.Tmdb === row.tmdb && (!row.type || c.Type === row.type)) || (row.imdb && c.ProviderIds?.Imdb === row.imdb),
+  const compatible = candidates.filter(
+    (c) =>
+      (!row.type || c.Type === row.type) &&
+      (!row.tmdb || !c.ProviderIds?.Tmdb || c.ProviderIds.Tmdb === row.tmdb) &&
+      (!row.imdb || !c.ProviderIds?.Imdb || c.ProviderIds.Imdb === row.imdb),
   );
-  if (byId) return byId;
-  const named = candidates.filter((c) => norm(c.Name) === norm(row.title) || (c.OriginalTitle && norm(c.OriginalTitle) === norm(row.title)));
-  const typed = row.type ? named.filter((c) => c.Type === row.type) : named;
-  const pool = typed.length ? typed : named;
-  if (!row.year) return pool[0] ?? null;
-  return pool.find((c) => c.ProductionYear === row.year) ?? pool.find((c) => c.ProductionYear && Math.abs(c.ProductionYear - row.year!) <= 1) ?? null;
+  const exact = compatible.filter((c) => (row.tmdb && c.ProviderIds?.Tmdb === row.tmdb) || (row.imdb && c.ProviderIds?.Imdb === row.imdb));
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const title = norm(row.title);
+  if (!title) return null;
+  const named = compatible.filter((c) => [c.Name, c.OriginalTitle].some((s) => s && norm(s) === title));
+  const year = row.year ? named.filter((c) => c.ProductionYear === row.year) : named;
+  const pool = year.length ? year : named.filter((c) => c.ProductionYear && row.year && Math.abs(c.ProductionYear - row.year) <= 1);
+  return pool.length === 1 ? pool[0] : null;
 }
 
 export interface ImportResult {

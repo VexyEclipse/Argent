@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { eachFilmOnce, useFilmGroups } from "@/api/filmCopies";
 import { genrePath, mergeGenres } from "@/api/genres";
 import { CARD_FIELDS, client, getGenres, getItems } from "@/api/jellyfin";
@@ -9,20 +9,24 @@ import { yearOf } from "@/api/format";
 import { useLibraryGroups } from "@/api/libraries";
 import { useLibraryIndex } from "@/api/libraryIndex";
 import type { BaseItem, ItemsResult } from "@/api/types";
+import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/components/Icon";
 import { CardSkeleton, MediaCard } from "@/components/MediaCard";
 import { EmptyState, ErrorState } from "@/components/States";
+import { fetchSimilar } from "@/features/recommendations/similar";
 import { usePageTitle } from "@/platform/pageTitle";
 import { fuzzyFind } from "./fuzzy";
 import { isSmart, parseSmartQuery, type Chip, type SmartQuery } from "./smart";
 import { runSmartQuery, type SmartNotes } from "./smartSearch";
 import "./search.css";
 
-type Filter = "all" | "Movie" | "Series" | "Episode" | "people" | "BoxSet" | "genres";
+import { PinSearch, usePersonalSearch } from "./Shelves";
+type Filter = "Anime" | "all" | "Movie" | "Series" | "Episode" | "people" | "BoxSet" | "genres";
 type Sort = "relevance" | "title" | "newest" | "oldest" | "rating";
 
 const FILTERS: [Filter, string][] = [
   ["all", "All"],
+  ["Anime", "Anime"],
   ["Movie", "Movies"],
   ["Series", "Series"],
   ["Episode", "Episodes"],
@@ -34,7 +38,16 @@ const FILTERS: [Filter, string][] = [
 const RECENT_KEY = "argent.recentSearches";
 
 /** Shown before you type, to show what Smart Search understands. */
-const SMART_EXAMPLES = ["90s comedies under 2 hours", "unwatched sci-fi films", "highly rated anime", "something like Interstellar", "series from HBO"];
+const SMART_EXAMPLES = [
+  "unstarted isekai anime",
+  "I rated 9+",
+  "anime complete seasons",
+  "90s comedies under 2 hours",
+  "unwatched sci-fi films",
+  "highly rated anime",
+  "something like Interstellar",
+  "series from HBO",
+];
 
 function readRecent(): string[] {
   try {
@@ -149,23 +162,34 @@ export default function SearchPage() {
 
   // Smart Search: "90s comedies under 2 hours", "anime from MAPPA", "like Interstellar".
   const genreNames = useMemo(() => (genres.data ?? []).map((g) => g.Name), [genres.data]);
+  const animeScope = params.get("animeLibraries") ?? "";
   const smart = useMemo<SmartQuery>(() => {
     const q = parseSmartQuery(term, { genres: genreNames });
     // The Movies or Series filter narrows a smart search too.
     if ((filter === "Movie" || filter === "Series") && !q.kinds.length) q.kinds = [filter];
+    if (filter === "Anime" && !q.kinds.includes("Anime")) q.kinds.push("Anime");
+    if (q.kinds.includes("Anime") && animeScope) q.animeLibraries = animeScope.split(",").filter(Boolean);
     return q;
-  }, [term, genreNames, filter]);
-  const smartOn = enabled && isSmart(smart) && (filter === "all" || filter === "Movie" || filter === "Series");
+  }, [term, genreNames, filter, animeScope]);
+  const smartOn = enabled && (filter === "Anime" || (isSmart(smart) && (filter === "all" || filter === "Movie" || filter === "Series")));
   const groups = useLibraryGroups();
   const index = useLibraryIndex(enabled);
   const animeIds = useMemo(
     () => (groups.anime.length && index.data ? new Set(index.data.filter((e) => e.anime).map((e) => e.id)) : null),
     [groups.anime.length, index.data],
   );
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const needsIndex = Boolean(smart.like || smart.kinds.includes("Anime") || smart.text);
+  const extra = usePersonalSearch();
   const smartResults = useQuery({
-    queryKey: ["search", "smart", JSON.stringify({ ...smart, chips: undefined }), animeIds?.size ?? 0],
-    queryFn: ({ signal }) => runSmartQuery(smart, { index: index.data, animeIds }, signal),
+    queryKey: ["search", "smart", user?.Id, extra.version, JSON.stringify({ ...smart, chips: undefined }), animeIds?.size ?? 0],
+    queryFn: ({ signal }) =>
+      runSmartQuery(
+        smart,
+        { ...extra, index: index.data, animeIds, similar: (id, limit, keep) => fetchSimilar(queryClient, user?.Id ?? "", id, limit, keep) },
+        signal,
+      ),
     enabled: smartOn && (!needsIndex || !index.isPending),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
@@ -273,6 +297,7 @@ export default function SearchPage() {
 
       <div className="search__controls">
         <div className="search__filters" data-nav-row>
+          {smartOn && <PinSearch term={term} filter={filter} query={smart} />}
           {FILTERS.map(([v, label]) => (
             <button key={v} className={`chip ${filter === v ? "is-active" : ""}`} onClick={() => set({ type: v === "all" ? null : v })}>
               {label}
@@ -295,6 +320,30 @@ export default function SearchPage() {
         )}
       </div>
 
+      {smartOn && smart.kinds.includes("Anime") && groups.anime.length > 1 && (
+        <div className="search__chips" data-nav-row aria-label="Anime libraries">
+          <button className="chip" aria-pressed={!animeScope} onClick={() => set({ animeLibraries: null })}>
+            All anime libraries
+          </button>
+          {groups.anime.map((lib) => {
+            const chosen = smart.animeLibraries ?? [];
+            const active = chosen.includes(lib.Id);
+            return (
+              <button
+                key={lib.Id}
+                aria-pressed={active}
+                className={"chip" + (active ? " is-active" : "")}
+                onClick={() => {
+                  const next = active ? chosen.filter((id) => id !== lib.Id) : [...chosen, lib.Id];
+                  set({ animeLibraries: next.length === groups.anime.length ? null : next.sort().join(",") });
+                }}
+              >
+                {lib.Name}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {!enabled && (
         <div className="search__idle fade-in">
           <section>
@@ -377,13 +426,9 @@ export default function SearchPage() {
           )}
           {show("Movie") && byType.Movie.length > 0 && <ResultGrid title="Movies" items={byType.Movie} />}
           {show("Series") && byType.Series.length > 0 && <ResultGrid title="Series" items={byType.Series} />}
-          {closeMatches.length > 0 && (
-            <ResultGrid title={titleCount ? "Close matches" : `Close matches for “${term}”`} items={closeMatches} count={false} />
-          )}
+          {closeMatches.length > 0 && <ResultGrid title={titleCount ? "Close matches" : `Close matches for “${term}”`} items={closeMatches} count={false} />}
           {!smartOn && show("people") && (people.data?.actors.length ?? 0) > 0 && <PeopleRow title="Actors" people={people.data!.actors} />}
-          {!smartOn && show("people") && (people.data?.directors.length ?? 0) > 0 && (
-            <PeopleRow title="Directors & Writers" people={people.data!.directors} />
-          )}
+          {!smartOn && show("people") && (people.data?.directors.length ?? 0) > 0 && <PeopleRow title="Directors & Writers" people={people.data!.directors} />}
           {!smartOn && show("BoxSet") && byType.BoxSet.length > 0 && <ResultGrid title="Collections" items={byType.BoxSet} />}
           {!smartOn && show("Episode") && byType.Episode.length > 0 && <ResultGrid title="Episodes" items={byType.Episode} landscape />}
         </div>
@@ -457,6 +502,8 @@ function SmartSection({
   if (notes?.person && !same(notes.person, query.person)) lines.push(`With ${notes.person}.`);
   if (notes?.maker === null) lines.push(`No studio or person called “${query.maker}” is in your library, so it's searched as a title.`);
   if (notes?.maker && !same(notes.maker.name, query.maker)) lines.push(`From ${notes.maker.name}.`);
+  if (notes?.partial) lines.push("Showing the first " + list.length + " matches. Narrow your search for more.");
+  if (query.audio || query.subtitle) lines.push("Language matches include series with at least one matching episode.");
   if (notes?.fuzzy) lines.push(`Nothing is called “${query.text}”, so these are the closest titles.`);
 
   return (

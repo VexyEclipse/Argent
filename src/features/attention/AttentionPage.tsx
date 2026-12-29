@@ -1,3 +1,4 @@
+import { GapList } from "@/features/hub/Reports";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, Navigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -114,6 +115,7 @@ export default function AttentionPage() {
           </Button>
         )}
       </header>
+      <GapList />
 
       {titles.isPending ? (
         <Spinner />

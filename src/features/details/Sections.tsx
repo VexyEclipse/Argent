@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCopies, subscribeCopies } from "@/api/duplicates";
-import { CARD_FIELDS, getEpisodes, getItems, getLocalTrailers, getSimilar, getSpecialFeatures } from "@/api/jellyfin";
+import { CARD_FIELDS, getEpisodes, getItems, getLocalTrailers, getSpecialFeatures } from "@/api/jellyfin";
 import { pathOf } from "@/api/fileNames";
 import { formatRuntime, joinDots, trackTitle } from "@/api/format";
 import { personImage } from "@/api/images";
 import type { BaseItem, BaseItemPerson, MediaStream } from "@/api/types";
+import { useAuth } from "@/auth/AuthProvider";
 import { MediaCard } from "@/components/MediaCard";
 import { Row } from "@/components/Row";
+import { fetchSimilar } from "@/features/recommendations/similar";
 
 export function CastRow({ people, title = "Cast & Crew" }: { people?: BaseItemPerson[]; title?: string }) {
   if (!people?.length) return null;
@@ -46,11 +48,21 @@ export function CastRow({ people, title = "Cast & Crew" }: { people?: BaseItemPe
 }
 
 export function SimilarRow({ item }: { item: BaseItem }) {
-  const similar = useQuery({ queryKey: ["similar", item.Id], queryFn: () => getSimilar(item.Id, 18).then((r) => r.Items), staleTime: 30 * 60_000 });
-  if (!similar.isPending && !similar.data?.length) return null;
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const similar = useQuery({
+    queryKey: ["similar", item.Id],
+    queryFn: () => fetchSimilar(queryClient, user!.Id, item.Id, 36),
+    enabled: Boolean(user),
+    staleTime: 30 * 60_000,
+  });
+  // The rest of a film's series is as like it as anything gets, but has a row of its own.
+  const { titles: series } = useCollection(item);
+  const rest = similar.data?.filter((i) => !series?.some((t) => t.Id === i.Id)).slice(0, 18);
+  if (!similar.isPending && !rest?.length) return null;
   return (
     <Row title="More Like This" loading={similar.isPending}>
-      {similar.data?.map((i) => (
+      {rest?.map((i) => (
         <MediaCard key={i.Id} item={i} />
       ))}
     </Row>
@@ -134,8 +146,8 @@ export const collectionQuery = (id: string) => ({
   staleTime: 60_000,
 });
 
-/** The rest of the collection a film belongs to. Jellyfin can't be asked directly; TheMovieDb's collection id is on both. */
-export function CollectionRow({ item }: { item: BaseItem }) {
+/** The collection a film belongs to, and its films. Jellyfin can't be asked directly; TheMovieDb's collection id is on both. */
+function useCollection(item: BaseItem) {
   const tmdb = item.ProviderIds?.TmdbCollection;
   const boxes = useQuery({
     queryKey: ["boxsets"],
@@ -145,10 +157,16 @@ export function CollectionRow({ item }: { item: BaseItem }) {
   });
   const box = tmdb ? boxes.data?.find((b) => b.ProviderIds?.Tmdb === tmdb || b.ProviderIds?.TmdbCollection === tmdb) : undefined;
   const titles = useQuery({ ...collectionQuery(box?.Id ?? ""), enabled: Boolean(box) });
-  if (!box || !titles.data || !titles.data.some((t) => t.Id !== item.Id)) return null;
+  return { box, titles: titles.data };
+}
+
+/** The rest of the collection a film belongs to. */
+export function CollectionRow({ item }: { item: BaseItem }) {
+  const { box, titles } = useCollection(item);
+  if (!box || !titles?.some((t) => t.Id !== item.Id)) return null;
   return (
     <Row title={box.Name} seeAllTo={`/details/${box.Id}`}>
-      {titles.data.map((t) => (
+      {titles.map((t) => (
         <MediaCard key={t.Id} item={t} caption={t.Id === item.Id ? "This film" : undefined} />
       ))}
     </Row>

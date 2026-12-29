@@ -121,3 +121,16 @@ describe("fuzzy titles", () => {
     expect(titleScore("dune", "Inception")).toBe(0);
   });
 });
+
+describe("score and constraint boundaries", () => {
+  for (const value of ["10", "10.0", "10/10", "10+"])
+    it("reads " + value + " as ten", () => {
+      expect(parseSmartQuery("anime rated " + value)).toMatchObject({ minRating: 10, text: "" });
+    });
+  it("keeps trailing runtime filters out of similarity titles", () => {
+    expect(parseSmartQuery("anime like GATE under 30 minutes")).toMatchObject({ like: "GATE", maxMinutes: 30, text: "" });
+  });
+  it("supports personal and community filters together", () => {
+    expect(parseSmartQuery("anime I rated 9+ community 8+")).toMatchObject({ myRating: 9, minRating: 8, text: "" });
+  });
+});

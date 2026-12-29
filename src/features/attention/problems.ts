@@ -48,7 +48,17 @@ export function findProblems(items: BaseItem[]): Problems {
   return {
     unmatched: real.filter((i) => !isMatched(i)),
     noPoster: real.filter((i) => !i.ImageTags?.Primary),
-    twice: [...same.values()].map((group) => group.filter((i) => sameLength(group[0], i))).filter((group) => group.length > 1),
+    twice: [...same.values()].flatMap((group) => {
+      group.sort((a, b) => (a.RunTimeTicks ?? Infinity) - (b.RunTimeTicks ?? Infinity) || a.Id.localeCompare(b.Id));
+      const pairs: BaseItem[][] = [];
+      for (let i = 0; i < group.length; ) {
+        const first = group[i++],
+          similar = [first];
+        while (i < group.length && sameLength(first, group[i])) similar.push(group[i++]);
+        if (similar.length > 1) pairs.push(similar);
+      }
+      return pairs;
+    }),
     clips,
   };
 }

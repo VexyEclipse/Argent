@@ -1,3 +1,4 @@
+import { recordVote, clearVotes } from "./Vote";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -117,6 +118,15 @@ export function TogetherRoot() {
             sendPlayerCommand({ kind: "subtitle", index: Number(a.Index) });
             break;
           case "DisplayMessage":
+            if (a.Header === "Argent group vote") {
+              recordVote({
+                group: a.Group,
+                person: a.Voter,
+                item: a.Choice,
+                available: typeof a.Available === "string" ? a.Available.slice(0, 8100).split(",") : [],
+              });
+              break;
+            }
             showToast([a.Header, a.Text].filter(Boolean).join(": "));
             break;
           case "GoHome":
@@ -130,6 +140,7 @@ export function TogetherRoot() {
 
       // ---- Watch Together ------------------------------------------------------------
       onSocketMessage<GroupUpdate>("SyncPlayGroupUpdate", (u) => {
+        if (!getTogether().group || u.GroupId !== getTogether().group?.GroupId) clearVotes();
         switch (u.Type) {
           case "GroupJoined": {
             const group = u.Data as GroupInfo;

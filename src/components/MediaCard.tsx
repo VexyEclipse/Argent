@@ -1,3 +1,4 @@
+import { useProtected } from "@/features/hub/state";
 import { memo, useRef, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type TouchEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
@@ -115,7 +116,9 @@ export const MediaCard = memo(function MediaCard({
 }: Props) {
   const navigate = useNavigate();
   // What the card shows and opens; `item` stays what the row was given (for dismissing it).
-  const shown = useShownCopy(item);
+  const original = useShownCopy(item);
+  const safe = useProtected(original);
+  const shown = safe ? { ...original, Name: "Episode " + (original.IndexNumber ?? ""), Overview: undefined } : original;
   const myScore = usePosterScore(item.Id);
   const watchlist = useWatchlistToggle(item);
   const score = rating ?? myScore;
@@ -124,7 +127,7 @@ export const MediaCard = memo(function MediaCard({
   const reminder = useReminder(
     !remind ? undefined : item.Type === "Episode" && item.SeriesId ? { Id: item.SeriesId, Name: item.SeriesName ?? item.Name, Type: "Series" } : item,
   );
-  const image = variant === "poster" ? posterImage(shown, 360) : plain ? plainImage(shown, 640) : landscapeImage(shown, 640);
+  const image = safe ? null : variant === "poster" ? posterImage(shown, 360) : plain ? plainImage(shown, 640) : landscapeImage(shown, 640);
   const progress = showProgress ? progressOf(shown) : 0;
   const played = shown.UserData?.Played;
   const unplayed = useUnwatched(item);
@@ -145,7 +148,7 @@ export const MediaCard = memo(function MediaCard({
 
   // Previews: hover on a desktop, focus on a TV (home only), press and hold on a phone.
   const platform = usePlatform();
-  const previews = usePreviewPrefs().enabled && !noPreview && item.Type !== "Person" && item.Type !== "Genre" && !selecting;
+  const previews = usePreviewPrefs().enabled && !safe && !noPreview && item.Type !== "Person" && item.Type !== "Genre" && !selecting;
   const cardRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean }>({ timer: 0, x: 0, y: 0, fired: false });
 
@@ -284,14 +287,14 @@ export const MediaCard = memo(function MediaCard({
       onTouchEnd={endPress}
       onTouchCancel={endPress}
     >
-      <Link to={to} className="card__link" title={previews && platform === "desktop" ? undefined : item.Name} aria-pressed={selecting ? selected : undefined}>
+      <Link to={to} className="card__link" title={previews && platform === "desktop" ? undefined : shown.Name} aria-pressed={selecting ? selected : undefined}>
         <div className="card__media">
           {selecting && (
             <span className="card__select" aria-hidden="true">
               <Icon name="check" size={15} />
             </span>
           )}
-          <Artwork image={image} alt="" fallbackLabel={item.Name} eager={eager} />
+          <Artwork image={image} alt="" fallbackLabel={shown.Name} eager={eager} />
           <div className="card__veil" />
           {played && (
             <span className="card__badge card__badge--played" aria-label="Watched">
@@ -306,7 +309,11 @@ export const MediaCard = memo(function MediaCard({
           ) : null}
           {fresh && <span className="card__new">{fresh}</span>}
           {restricted > 0 && !selecting && (
-            <span className="card__lock" title={`Hidden from ${restricted === 1 ? "1 person" : `${restricted} people`}`} aria-label={`Hidden from ${restricted === 1 ? "1 person" : `${restricted} people`}`}>
+            <span
+              className="card__lock"
+              title={`Hidden from ${restricted === 1 ? "1 person" : `${restricted} people`}`}
+              aria-label={`Hidden from ${restricted === 1 ? "1 person" : `${restricted} people`}`}
+            >
               <Icon name="lock" size={13} />
             </span>
           )}
@@ -325,7 +332,7 @@ export const MediaCard = memo(function MediaCard({
       {/* Buttons sit over the artwork but outside the link (no buttons inside anchors). */}
       <div className="card__overlay">
         {playable && (
-          <button className="card__play" onClick={play} aria-label={`Play ${item.Name}`} title="Play" tabIndex={-1}>
+          <button className="card__play" onClick={play} aria-label={`Play ${shown.Name}`} title="Play" tabIndex={-1}>
             <Icon name="play" size={18} />
           </button>
         )}
@@ -333,7 +340,7 @@ export const MediaCard = memo(function MediaCard({
           <button
             className={`card__remind ${reminder.on ? "is-on" : ""}`}
             onClick={toggleReminder}
-            aria-label={reminder.on ? `Turn off the reminder for ${item.Name}` : `Remind me about ${item.Name}`}
+            aria-label={reminder.on ? `Turn off the reminder for ${shown.Name}` : `Remind me about ${shown.Name}`}
             aria-pressed={reminder.on}
             title={reminder.on ? "Reminder on" : "Remind me"}
           >
@@ -344,7 +351,7 @@ export const MediaCard = memo(function MediaCard({
           <button
             className={`card__watch ${watchlist.on ? "is-on" : ""}`}
             onClick={toggleWatchlist}
-            aria-label={watchlist.on ? `Remove ${item.Name} from watchlist` : `Add ${item.Name} to watchlist`}
+            aria-label={watchlist.on ? `Remove ${shown.Name} from watchlist` : `Add ${shown.Name} to watchlist`}
             title={watchlist.on ? "On your watchlist" : "Add to watchlist"}
             tabIndex={-1}
           >
@@ -352,13 +359,13 @@ export const MediaCard = memo(function MediaCard({
           </button>
         )}
         {onDismiss && platform === "desktop" && (
-          <button className="card__dismiss" onClick={dismiss} aria-label={`${dismissLabel}: ${item.Name}`} title={dismissLabel}>
+          <button className="card__dismiss" onClick={dismiss} aria-label={`${dismissLabel}: ${shown.Name}`} title={dismissLabel}>
             <Icon name="close" size={14} />
           </button>
         )}
       </div>
       {onDismiss && platform === "mobile" && hasMenu && (
-        <button className="card__more" onClick={openMore} aria-label={`More actions for ${item.Name}`} aria-haspopup="menu">
+        <button className="card__more" onClick={openMore} aria-label={`More actions for ${shown.Name}`} aria-haspopup="menu">
           <Icon name="more" size={18} />
         </button>
       )}

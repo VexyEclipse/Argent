@@ -1,4 +1,4 @@
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useLibraryGroups } from "@/api/libraries";
 import { Spinner } from "@/components/States";
 import { BrowseView } from "./BrowseView";
@@ -24,6 +24,11 @@ export default function BrowsePage({ kind }: { kind: BrowseKind }) {
   const header =
     tabs.length > 1 ? (
       <div className="tabs" role="tablist" aria-label="Library">
+        {kind === "Anime" && (
+          <Link className="chip" to="/search?type=Anime&q=anime">
+            Combine libraries
+          </Link>
+        )}
         {tabs.map((l) => (
           <button
             key={l?.Id ?? "all"}

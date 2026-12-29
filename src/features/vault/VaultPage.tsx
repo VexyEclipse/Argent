@@ -1,3 +1,4 @@
+import { inventoryLabel } from "./inventory";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router";
 import { client } from "@/api/jellyfin";
@@ -160,12 +161,13 @@ const VaultCard = memo(function VaultCard({ row, userId, admin, users, isNew, sh
             {e.last.name ? ` · ${e.last.name}` : ""}
           </p>
         )}
+        {e.inventory && <p className="vcard__last">{inventoryLabel(e)}</p>}
         <div className="vcard__tags">
           {status === "library" && <span className="vpill vpill--library">In library</span>}
           {status === "missing" && <span className="vpill vpill--missing">Missing since {shortDate(e.missing!)}</span>}
           {status === "incomplete" && (
             <span className="vpill vpill--incomplete" title={short.map((s) => `${seasonLabel(s.season)}: ${s.now} of ${s.had}`).join("\n")}>
-              Incomplete · {e.episodes} of {e.most}
+              {short.length ? short.map((s) => seasonLabel(s.season) + " · " + s.now + "/" + s.had).join(", ") : "Check episodes"}
             </span>
           )}
           {e.rating ? (

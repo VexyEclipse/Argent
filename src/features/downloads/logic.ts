@@ -56,6 +56,12 @@ export interface DownloadRecord {
   played: boolean;
   /** Watched offline and not yet sent to the server. */
   dirty?: boolean;
+  revision?: number;
+  conflict?: { position: number; played: boolean; date?: string };
+  sourceTag?: string;
+  requestedQuality?: QualityId;
+  missingSubs?: string[];
+  missingTracks?: SubtitleFile[];
   lastPlayed?: string;
 }
 
@@ -142,7 +148,10 @@ export function percentOf(r: Pick<DownloadRecord, "bytes" | "total" | "state">):
 const order = (i: BaseItem) => (i.ParentIndexNumber ?? 0) * 10_000 + (i.IndexNumber ?? 0);
 
 /** Downloads grouped for the page: films, then each show with its episodes in order. */
-export function groupDownloads(records: DownloadRecord[]): { movies: DownloadRecord[]; shows: { seriesId: string; name: string; episodes: DownloadRecord[] }[] } {
+export function groupDownloads(records: DownloadRecord[]): {
+  movies: DownloadRecord[];
+  shows: { seriesId: string; name: string; episodes: DownloadRecord[] }[];
+} {
   const movies: DownloadRecord[] = [];
   const shows = new Map<string, { seriesId: string; name: string; episodes: DownloadRecord[] }>();
   for (const r of records) {
@@ -225,4 +234,15 @@ const MIME: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: 
 export function videoFileType(container: string | undefined): { ext: string; mime: string } {
   const ext = (container ?? "mp4").split(",")[0].toLowerCase();
   return { ext: MIME[ext] ? ext : "mp4", mime: MIME[ext] ?? "video/mp4" };
+}
+
+export function compareCheckpoint(local: DownloadRecord, data: BaseItem["UserData"]) {
+  const position = data?.PlaybackPositionTicks ?? 0;
+  const played = Boolean(data?.Played);
+  if (!local.dirty || (position === local.position && played === local.played)) return "server";
+  const a = Date.parse(local.lastPlayed ?? "");
+  const b = Date.parse(data?.LastPlayedDate ?? "");
+  if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return a > b ? "device" : "server";
+  if (Number.isFinite(a) && !data?.LastPlayedDate && !position && !played) return "device";
+  return "ask";
 }

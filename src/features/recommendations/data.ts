@@ -1,9 +1,8 @@
-import { getItems, getSimilar } from "@/api/jellyfin";
+import { getItems, client } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
-import { buildProfile, libraryStats, topPeople, type EngineItem, type ExternalSignals, type Feedback, type HistorySignal } from "./engine";
+import { buildProfile, endOfDay, libraryStats, topPeople, type EngineItem, type Feedback, type HistorySignal, type Signals } from "./engine";
 
-const DAY = 86_400_000;
-const LIBRARY_FIELDS = ["Genres", "Tags", "Studios", "DateCreated", "PrimaryImageAspectRatio", "ChildCount", "RecursiveItemCount"];
+const LIBRARY_FIELDS = ["Genres", "Tags", "Studios", "DateCreated", "PrimaryImageAspectRatio", "ChildCount", "RecursiveItemCount", "ProviderIds"];
 const HISTORY_FIELDS = [...LIBRARY_FIELDS, "People"];
 
 const ms = (date?: string) => (date ? Date.parse(date) || undefined : undefined);
@@ -16,7 +15,7 @@ export function toEngineItem(item: BaseItem): EngineItem {
     type: item.Type === "Series" ? "Series" : "Movie",
     name: item.Name,
     genres: item.Genres ?? [],
-    tags: item.Tags ?? [],
+    tags: (item.Tags ?? []).filter((t) => !/^argent-/i.test(t.trim())),
     studios: (item.Studios ?? []).map((s) => s.Name),
     people: (item.People ?? [])
       .filter((p) => p.Type === "Actor" || p.Type === "Director" || p.Type === "Writer")
@@ -27,6 +26,9 @@ export function toEngineItem(item: BaseItem): EngineItem {
         order: p.Type === "Actor" ? all.slice(0, i).filter((q) => q.Type === "Actor").length : 0,
       })),
     year: item.ProductionYear,
+    released: ms(item.PremiereDate),
+    collection: item.ProviderIds?.TmdbCollection || undefined,
+    film: item.Type === "Movie" ? item.ProviderIds?.Tmdb || item.ProviderIds?.Imdb || undefined : undefined,
     communityRating: item.CommunityRating,
     criticRating: item.CriticRating,
     officialRating: item.OfficialRating,
@@ -58,15 +60,18 @@ async function fetchAll(query: Parameters<typeof getItems>[0], pageSize = 1500):
 }
 
 /** Every movie and series the user can see, with the metadata the engine scores on. */
-export function fetchLibrary(): Promise<BaseItem[]> {
-  return fetchAll({
-    includeItemTypes: ["Movie", "Series"],
-    recursive: true,
-    fields: LIBRARY_FIELDS,
-    enableImageTypes: ["Primary", "Backdrop", "Thumb", "Logo"],
-    collapseBoxSetItems: false,
-  });
-}
+export const libraryQuery = (userId: string) => ({
+  queryKey: ["rec", "library", userId],
+  queryFn: () =>
+    fetchAll({
+      includeItemTypes: ["Movie", "Series"],
+      recursive: true,
+      fields: LIBRARY_FIELDS,
+      enableImageTypes: ["Primary", "Backdrop", "Thumb", "Logo"],
+      collapseBoxSetItems: false,
+    }),
+  staleTime: 10 * 60_000,
+});
 
 export interface History {
   signals: HistorySignal[];
@@ -76,7 +81,7 @@ export interface History {
   signature: string;
 }
 
-export async function fetchHistory(now = Date.now()): Promise<History> {
+export async function fetchHistory(): Promise<History> {
   const [playedMovies, resumable, playedEpisodes, resumableEpisodes, favourites] = await Promise.all([
     getItems({
       includeItemTypes: ["Movie"],
@@ -121,8 +126,7 @@ export async function fetchHistory(now = Date.now()): Promise<History> {
     if (seen.has(item.Id)) continue;
     seen.add(item.Id);
     const e = toEngineItem(item);
-    const stale = e.user.lastPlayed ? now - e.user.lastPlayed > 30 * DAY : false;
-    signals.push({ item: e, completion: e.user.progress, plays: 1, lastPlayed: e.user.lastPlayed, abandoned: stale && e.user.progress < 0.25 });
+    signals.push({ item: e, completion: e.user.progress, plays: 1, lastPlayed: e.user.lastPlayed });
   }
 
   // Aggregate episodes into one signal per series.
@@ -135,6 +139,18 @@ export async function fetchHistory(now = Date.now()): Promise<History> {
     const last = ms(ep.UserData?.LastPlayedDate);
     if (last && (!cur.last || last > cur.last)) cur.last = last;
     perSeries.set(ep.SeriesId, cur);
+  }
+  // One summary per watched series in the Vault spans older history without
+  // loading every played episode at startup.
+  const owner = client().userId;
+  if (owner) {
+    const { readVault } = await import("@/features/vault/store");
+    for (const entry of Object.values(readVault(owner).entries)) {
+      if (entry.type !== "Series" || !entry.watched || entry.missing || entry.hidden) continue;
+      const existing = perSeries.get(entry.id);
+      if (!existing || existing.episodes < entry.watched)
+        perSeries.set(entry.id, { episodes: entry.watched, plays: Math.max(existing?.plays ?? 0, entry.watched), last: existing?.last ?? entry.last?.at });
+    }
   }
   const seriesIds = [...perSeries.keys()];
   const seriesItems: BaseItem[] = [];
@@ -173,57 +189,32 @@ export async function fetchHistory(now = Date.now()): Promise<History> {
   };
 }
 
-/** Server-side signals: other titles by the user's people, and Jellyfin's own similarity. */
-export async function fetchSignals(history: HistorySignal[], library: BaseItem[], feedback: Feedback): Promise<ExternalSignals> {
-  const engineLibrary = library.map(toEngineItem);
-  const profile = buildProfile(history, libraryStats(engineLibrary), feedback);
-  const people = topPeople(profile);
-  const seeds = profile.seeds.slice(0, 8);
+/** Other titles by the people you watch most, as of the end of the day like the rows themselves. */
+export async function fetchPersonHits(history: HistorySignal[], library: BaseItem[], feedback: Feedback, now: number): Promise<Signals["personHits"]> {
+  const profile = buildProfile(history, libraryStats(library.map(toEngineItem)), feedback, endOfDay(now));
   const libraryIds = new Set(library.map((i) => i.Id));
-
-  const personHits = new Map<string, string[]>();
-  const similarHits = new Map<string, { seedId: string; rank: number; of: number }[]>();
+  const hits: Signals["personHits"] = new Map();
 
   // Limit concurrency: a handful of small requests at a time.
-  const tasks: (() => Promise<void>)[] = [
-    ...people.map((p) => async () => {
-      const r = await getItems({
-        personIds: [p.id],
-        includeItemTypes: ["Movie", "Series"],
-        recursive: true,
-        limit: 80,
-        enableImageTypes: [],
-        enableUserData: false,
-      });
-      for (const item of r.Items) {
-        if (!libraryIds.has(item.Id)) continue;
-        const list = personHits.get(item.Id) ?? [];
-        list.push(p.id);
-        personHits.set(item.Id, list);
-      }
-    }),
-    ...seeds.map((seed) => async () => {
-      const r = await getSimilar(seed.item.id, 24);
-      r.Items.forEach((item, rank) => {
-        if (!libraryIds.has(item.Id)) return;
-        const list = similarHits.get(item.Id) ?? [];
-        list.push({ seedId: seed.item.id, rank, of: r.Items.length });
-        similarHits.set(item.Id, list);
-      });
-    }),
-  ];
-  const queue = [...tasks];
+  const queue = topPeople(profile);
   await Promise.all(
     Array.from({ length: 6 }, async () => {
-      while (queue.length) {
-        const task = queue.shift()!;
+      for (let person = queue.shift(); person; person = queue.shift()) {
         try {
-          await task();
+          const r = await getItems({
+            personIds: [person.id],
+            includeItemTypes: ["Movie", "Series"],
+            recursive: true,
+            limit: 80,
+            enableImageTypes: [],
+            enableUserData: false,
+          });
+          for (const item of r.Items) if (libraryIds.has(item.Id)) hits.set(item.Id, [...(hits.get(item.Id) ?? []), person.id]);
         } catch {
           /* one failed lookup shouldn't sink the rest */
         }
       }
     }),
   );
-  return { personHits, similarHits };
+  return hits;
 }

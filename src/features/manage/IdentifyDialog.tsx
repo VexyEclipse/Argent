@@ -55,7 +55,8 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
   const [results, setResults] = useState<RemoteSearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [chosen, setChosen] = useState<RemoteSearchResult | null>(null);
-  const [replaceImages, setReplaceImages] = useState(true);
+  const [replaceImages, setReplaceImages] = useState(false);
+  const [lock, setLock] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canSearch = name.trim().length > 0 || Object.values(ids).some((v) => v.trim());
 
@@ -77,7 +78,7 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
   // Queued, and on to the next title: the match is applied in the background.
   const apply = () => {
     if (!chosen) return;
-    queueIdentify(item, chosen, { replaceImages, unlock: locked });
+    queueIdentify(item, chosen, { replaceImages, unlock: locked, lock: lock || locked });
     showToast(`Identifying ${item.Name} as ${chosen.Name} in the background`);
     onNext();
   };
@@ -115,12 +116,22 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
     >
       {chosen ? (
         <div className="mident__confirm">
+          <p>
+            Current match · {item.Name} · {item.ProductionYear} · {currentIds}
+          </p>
+          <p>
+            {full.data?.OriginalTitle} {full.data?.Path}
+          </p>
           <MatchCard result={chosen} />
+          <label>
+            <input type="checkbox" checked={lock || locked} disabled={locked} onChange={(e) => setLock(e.target.checked)} /> Lock metadata after identification
+          </label>
           <p className="mdialog__warn">
             <Icon name="info" size={18} />
             {item.Name}'s title, overview, cast and other metadata will be replaced with {chosen.Name}'s
-            {replaceImages ? ", and its artwork too" : ""}.{locked ? " The item is locked, so it's unlocked first; otherwise the new details wouldn't be saved." : ""} This
-            happens in the background: you can close this and carry on.
+            {replaceImages ? ", and its artwork too" : ""}.
+            {locked ? " The item is locked, so it's unlocked first; otherwise the new details wouldn't be saved." : ""} This happens in the background: you can
+            close this and carry on.
           </p>
         </div>
       ) : (
@@ -131,8 +142,8 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
           </p>
           {pending && (
             <p className="mdialog__note mident__pending">
-              <Icon name="refresh" size={16} /> Already {pending.state === "running" ? "being identified" : "queued"} as {pending.match.Name}. Choosing
-              another match {pending.state === "running" ? "applies it after that one" : "replaces it"}.
+              <Icon name="refresh" size={16} /> Already {pending.state === "running" ? "being identified" : "queued"} as {pending.match.Name}. Choosing another
+              match {pending.state === "running" ? "applies it after that one" : "replaces it"}.
             </p>
           )}
           <form
@@ -148,7 +159,13 @@ function IdentifyStep({ item, position, onNext }: { item: BaseItem; position: { 
             </label>
             <label className="field mident__year">
               <span className="field__label">Year</span>
-              <input className="input" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="Any" />
+              <input
+                className="input"
+                value={year}
+                onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                inputMode="numeric"
+                placeholder="Any"
+              />
             </label>
             {fields.map(([key, label, placeholder]) => (
               <label className="field" key={key}>
@@ -205,9 +222,7 @@ function MatchCard({ result }: { result: RemoteSearchResult }) {
           {result.Name}
           {year ? <span className="mident__year-tag"> ({year})</span> : null}
         </span>
-        <span className="mident__meta">
-          {[result.SearchProviderName, ...ids.map(([k, v]) => `${k} ${v}`)].filter(Boolean).join(" · ")}
-        </span>
+        <span className="mident__meta">{[result.SearchProviderName, ...ids.map(([k, v]) => `${k} ${v}`)].filter(Boolean).join(" · ")}</span>
         {result.Overview && <span className="mident__overview">{result.Overview}</span>}
       </span>
     </span>

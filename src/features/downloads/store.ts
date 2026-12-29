@@ -13,7 +13,18 @@ import { logEvent } from "@/features/diagnostics/log";
 import { buildDeviceProfile } from "@/features/player/deviceProfile";
 import { rememberedVersion } from "@/features/player/prefs";
 import { pickSource } from "@/features/player/streamPlan";
-import { downloadProfile, estimateBytes, offlineItem, qualityOf, videoFileType, watchedAt, type DownloadRecord, type QualityId, type SubtitleFile } from "./logic";
+import {
+  compareCheckpoint,
+  downloadProfile,
+  estimateBytes,
+  offlineItem,
+  qualityOf,
+  videoFileType,
+  watchedAt,
+  type DownloadRecord,
+  type QualityId,
+  type SubtitleFile,
+} from "./logic";
 import type { WorkerReply, WorkerRequest } from "./worker";
 
 const ROOT = "argent-downloads";
@@ -92,9 +103,14 @@ function update(id: string, patch: Partial<DownloadRecord> | ((r: DownloadRecord
 }
 
 /** Switches to an account's downloads (sign-in, user switch, offline start). */
-function selectAccount(account: Account | null) {
+export function selectAccount(account: Pick<Account, "serverId" | "userId"> | null) {
   const key = account ? accountKey(account) : "";
   if (key !== active) {
+    if (active) persist();
+    if (running) {
+      getWorker().postMessage({ type: "cancel", job: running.job } satisfies WorkerRequest);
+      running = null;
+    }
     active = key;
     records = key ? load(key) : [];
     // A download cut off when the app closed carries on from the queue.
@@ -116,10 +132,10 @@ export function useDownload(id: string | undefined): DownloadRecord | undefined 
 
 // ---- files -----------------------------------------------------------------------------
 
-async function folder(create = true): Promise<FileSystemDirectoryHandle | null> {
+async function folder(create = true, account = active): Promise<FileSystemDirectoryHandle | null> {
   try {
     let dir = await navigator.storage.getDirectory();
-    for (const part of [ROOT, active]) dir = await dir.getDirectoryHandle(part, { create });
+    for (const part of [ROOT, account]) dir = await dir.getDirectoryHandle(part, { create });
     return dir;
   } catch {
     return null;
@@ -131,10 +147,12 @@ const urls = new Map<string, string>();
 /** A blob URL for a saved file (kept until the file is deleted), or null if it's missing. */
 export async function fileUrl(name: string | undefined, type?: string): Promise<string | null> {
   if (!name) return null;
-  const known = urls.get(`${active}/${name}`);
+  const scope = active;
+  const known = urls.get(`${scope}/${name}`);
   if (known) return known;
   try {
-    const file = await (await (await folder(false))!.getFileHandle(name)).getFile();
+    const file = await (await (await folder(false, scope))!.getFileHandle(name)).getFile();
+    if (scope !== active) return null;
     const url = URL.createObjectURL(type ? file.slice(0, file.size, type) : file);
     urls.set(`${active}/${name}`, url);
     return url;
@@ -144,10 +162,11 @@ export async function fileUrl(name: string | undefined, type?: string): Promise<
 }
 
 async function deleteFiles(r: DownloadRecord) {
-  const dir = await folder(false);
+  const account = active;
+  const dir = await folder(false, account);
   const names = [r.files.video, r.files.poster, r.files.thumb, ...r.files.subtitles.map((s) => s.file)].filter(Boolean) as string[];
   for (const name of names) {
-    const key = `${active}/${name}`;
+    const key = `${account}/${name}`;
     const url = urls.get(key);
     if (url) URL.revokeObjectURL(url);
     urls.delete(key);
@@ -168,7 +187,10 @@ export async function storageEstimate(): Promise<{ used: number; free: number } 
 // ---- the worker ------------------------------------------------------------------------
 
 let worker: Worker | null = null;
-const jobs = new Map<string, { onProgress: (bytes: number, total?: number) => void; resolve: (bytes: number) => void; reject: (e: Error & { cancelled?: boolean }) => void }>();
+const jobs = new Map<
+  string,
+  { onProgress: (bytes: number, total?: number) => void; resolve: (bytes: number) => void; reject: (e: Error & { cancelled?: boolean }) => void }
+>();
 
 function getWorker(): Worker {
   if (worker) return worker;
@@ -211,6 +233,7 @@ interface Plan {
   resumable: boolean;
   quality: QualityId;
   total: number;
+  sourceTag?: string;
   mediaSourceId: string;
   audioIndex?: number;
   subtitleIndex: number;
@@ -247,7 +270,13 @@ async function plan(r: DownloadRecord): Promise<Plan> {
     if (src?.SupportsDirectPlay && !info.ErrorCode && (r.audioIndex === undefined || r.audioIndex === src.DefaultAudioStreamIndex)) {
       container = src.Container ?? "mp4";
       const c = client();
-      url = c.url(`/Videos/${r.id}/stream.${videoFileType(container).ext}`, { static: true, mediaSourceId: src.Id, deviceId: c.deviceId, Tag: src.ETag, ApiKey: c.accessToken ?? "" });
+      url = c.url(`/Videos/${r.id}/stream.${videoFileType(container).ext}`, {
+        static: true,
+        mediaSourceId: src.Id,
+        deviceId: c.deviceId,
+        Tag: src.ETag,
+        ApiKey: c.accessToken ?? "",
+      });
       resumable = true;
       total = src.Size ?? 0;
     } else quality = "high";
@@ -291,6 +320,7 @@ async function plan(r: DownloadRecord): Promise<Plan> {
     resumable,
     quality,
     total,
+    sourceTag: src.ETag,
     mediaSourceId: src.Id,
     audioIndex,
     subtitleIndex: subtitles.some((s) => s.index === preferred) ? preferred! : -1,
@@ -314,11 +344,19 @@ async function process(r: DownloadRecord) {
   update(r.id, { state: "downloading", error: undefined });
   try {
     const p = await plan(r);
+    if (running?.job !== job) return;
     running.playSessionId = p.playSessionId;
     // Carry on an Original file that was cut off; a new conversion starts over.
-    const resume = p.resumable && r.quality === p.quality && r.files.video === p.video.file && r.bytes > 0;
+    const resume =
+      Boolean(p.sourceTag && p.sourceTag === r.sourceTag && p.mediaSourceId === r.mediaSourceId && r.bytes < p.total) &&
+      p.resumable &&
+      r.quality === p.quality &&
+      r.files.video === p.video.file &&
+      r.bytes > 0;
     update(r.id, {
       item: { ...p.item, UserData: r.item.UserData },
+      requestedQuality: r.requestedQuality ?? r.quality,
+      sourceTag: p.sourceTag,
       quality: p.quality,
       total: p.total,
       bytes: resume ? r.bytes : 0,
@@ -326,7 +364,13 @@ async function process(r: DownloadRecord) {
       audioIndex: p.audioIndex,
       subtitleIndex: p.subtitleIndex,
       segments: p.segments,
-      files: { video: p.video.file, mime: p.video.mime, subtitles: p.subtitles.map(({ url: _url, ...f }) => f), poster: p.poster && `${r.id}.poster`, thumb: p.thumb && `${r.id}.thumb` },
+      files: {
+        video: p.video.file,
+        mime: p.video.mime,
+        subtitles: p.subtitles.map(({ url: _url, ...f }) => f),
+        poster: p.poster && `${r.id}.poster`,
+        thumb: p.thumb && `${r.id}.thumb`,
+      },
     });
     // The small files first, so a title that's partly there still shows properly.
     const small: [string | undefined, string][] = [
@@ -334,22 +378,47 @@ async function process(r: DownloadRecord) {
       [p.thumb, `${r.id}.thumb`],
       ...p.subtitles.map((s) => [s.url, s.file] as [string, string]),
     ];
-    for (const [url, file] of small) if (url) await saveFile(`${job}-${file}`, url, file, false).catch(() => 0);
-    if (running?.id !== r.id) return;
-    const bytes = await saveFile(job, p.url, p.video.file, resume, (b, total) =>
-      update(r.id, (cur) => ({ bytes: b, total: p.resumable && total ? total : Math.max(cur.total, b) }), false),
+    const failed = new Set<string>();
+    for (const [url, file] of small) {
+      if (running?.job !== job) return;
+      if (url && !(await saveFile(job + "-" + file, url, file, false).catch(() => 0))) failed.add(file);
+    }
+    if (running?.job !== job) return;
+    const missingTracks = p.subtitles.filter((s) => failed.has(s.file)).map(({ url: _url, ...file }) => file);
+    const missingSubs = missingTracks.map((s) => s.label);
+    update(r.id, (cur) => ({
+      missingSubs,
+      missingTracks,
+      item: {
+        ...cur.item,
+        MediaSources: cur.item.MediaSources?.map((src) => ({
+          ...src,
+          MediaStreams: src.MediaStreams.filter((stream) => stream.Type !== "Subtitle" || !missingTracks.some((t) => t.index === stream.Index)),
+        })),
+      },
+      files: { ...cur.files, subtitles: cur.files.subtitles.filter((s) => !failed.has(s.file)) },
+      subtitleIndex: cur.files.subtitles.some((s) => s.index === cur.subtitleIndex && failed.has(s.file)) ? -1 : cur.subtitleIndex,
+    }));
+    const bytes = await saveFile(
+      job,
+      p.url,
+      p.video.file,
+      resume,
+      (b, total) => running?.job === job && update(r.id, (cur) => ({ bytes: b, total: p.resumable && total ? total : Math.max(cur.total, b) }), false),
     );
+    if (running?.job !== job) return;
+    if (p.resumable && p.total && bytes !== p.total) throw new Error("Incomplete original. Retry to repair.");
     if (bytes < 1024) throw new Error("The server sent an empty file");
     update(r.id, { state: "done", bytes, total: bytes });
     logEvent("downloads", `Downloaded ${r.id} (${p.quality}, ${bytes} bytes)`);
   } catch (e) {
     const cancelled = (e as { cancelled?: boolean }).cancelled;
-    if (!findDownload(r.id)) return; // removed while downloading
+    if (running?.job !== job || !findDownload(r.id)) return; // removed while downloading
     update(r.id, { state: cancelled ? "paused" : "failed", error: cancelled ? undefined : e instanceof Error ? e.message : "Download failed" });
     if (!cancelled) logEvent("downloads", `Download of ${r.id} failed: ${e instanceof Error ? e.message : e}`, "warn");
   } finally {
-    if (running?.playSessionId) stopEncoding(running.playSessionId).catch(() => {});
-    if (running?.id === r.id) running = null;
+    if (running?.job === job && running.playSessionId) stopEncoding(running.playSessionId).catch(() => {});
+    if (running?.job === job) running = null;
     pump();
   }
 }
@@ -371,7 +440,17 @@ export function downloadItems(items: BaseItem[], opts: { quality: QualityId; aud
     .map(
       (i, n): DownloadRecord => ({
         id: i.Id,
-        item: { Id: i.Id, Name: i.Name, Type: i.Type, SeriesId: i.SeriesId, SeriesName: i.SeriesName, IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber, RunTimeTicks: i.RunTimeTicks, UserData: i.UserData },
+        item: {
+          Id: i.Id,
+          Name: i.Name,
+          Type: i.Type,
+          SeriesId: i.SeriesId,
+          SeriesName: i.SeriesName,
+          IndexNumber: i.IndexNumber,
+          ParentIndexNumber: i.ParentIndexNumber,
+          RunTimeTicks: i.RunTimeTicks,
+          UserData: i.UserData,
+        },
         quality: opts.quality,
         state: "queued",
         bytes: 0,
@@ -409,6 +488,36 @@ export async function removeDownload(id: string) {
   pump();
 }
 
+/** Fetch only the missing subtitle files and keep the playable video intact. */
+export async function repairSubtitles(id: string) {
+  const r = findDownload(id);
+  if (!r?.missingTracks?.length || r.state !== "done") return;
+  const account = active,
+    c = client();
+  const valid = () => active === account && findDownload(id)?.addedAt === r.addedAt && c === client();
+  const full = await getItemFull(id);
+  if (!valid()) return;
+  const src = full.MediaSources?.find((s) => s.Id === r.mediaSourceId);
+  if (!src || (r.sourceTag && src.ETag !== r.sourceTag)) throw new Error("The video source changed. Keep this copy or download the new version.");
+  const remaining: SubtitleFile[] = [];
+  const files = r.files.subtitles.slice();
+  for (const track of r.missingTracks) {
+    if (!valid()) return;
+    const stream = src.MediaStreams.find((s) => s.Type === "Subtitle" && s.Index === track.index && s.Language === track.language && s.IsTextSubtitleStream);
+    const url = withAuth(`/Videos/${id}/${src.Id}/Subtitles/${track.index}/0/Stream.vtt`);
+    if (stream && (await saveFile("repair-" + Date.now() + track.file, url, track.file, false).catch(() => 0))) files.push(track);
+    else remaining.push(track);
+  }
+  if (!valid()) return;
+  update(id, (cur) => ({
+    missingTracks: remaining,
+    missingSubs: remaining.map((t) => t.label),
+    files: { ...cur.files, subtitles: files },
+    item: offlineItem(cur.item, src, r.audioIndex, files),
+  }));
+  if (remaining.length) throw new Error("Some tracks are still unavailable. Try again later.");
+}
+
 export function retryDownload(id: string) {
   update(id, { state: "queued", error: undefined });
   pump();
@@ -424,46 +533,78 @@ export function pauseDownload(id: string) {
 /** Saves where you are in a downloaded title; sent to the server when it's reachable. */
 export function saveOfflineProgress(id: string, ticks: number) {
   update(id, (r) => {
-    const played = r.played || watchedAt(r, ticks);
-    return { position: watchedAt(r, ticks) ? 0 : ticks, played, dirty: true, lastPlayed: new Date().toISOString() };
+    const played = watchedAt(r, ticks);
+    return { position: played ? 0 : ticks, played, conflict: undefined, revision: (r.revision ?? 0) + 1, dirty: true, lastPlayed: new Date().toISOString() };
   });
 }
 
-let syncing = false;
+const syncing = new Set<string>();
 
-/** Sends offline watching to the server, then refreshes downloads with the server's own watch state. */
-export async function syncOfflineProgress() {
-  if (syncing || !active || !navigator.onLine) return;
-  syncing = true;
+export function resolveCheckpoint(id: string, device: boolean) {
+  const r = findDownload(id);
+  if (!r?.conflict) return;
+  if (device) {
+    update(id, { conflict: undefined, revision: (r.revision ?? 0) + 1, lastPlayed: new Date().toISOString() });
+    void syncOfflineProgress(id);
+  } else update(id, { position: r.conflict.position, played: r.conflict.played, lastPlayed: r.conflict.date, conflict: undefined, dirty: false });
+}
+
+export async function syncOfflineProgress(force?: string) {
+  const scope = active;
+  if (syncing.has(scope) || !scope || !navigator.onLine) return;
+  const c = client();
+  const valid = () => active === scope && client() === c;
+  syncing.add(scope);
+  let again = false;
   try {
-    for (const r of records.filter((x) => x.dirty)) {
-      try {
-        await updateUserData(r.id, { PlaybackPositionTicks: r.played ? 0 : r.position, Played: r.played, LastPlayedDate: r.lastPlayed });
-        update(r.id, { dirty: false });
-      } catch {
-        return; // still unreachable: try again later
-      }
-    }
-    // Picked up where you left off on another device? Start downloads from there too.
-    const clean = records.filter((r) => !r.dirty && r.state === "done").map((r) => r.id);
-    for (let i = 0; i < clean.length; i += 100) {
-      const ids = clean.slice(i, i + 100);
-      const items = (await getItems({ ids, enableImageTypes: [], fields: [] })).Items;
+    const snapshots = records.filter((r) => r.dirty || r.state === "done");
+    for (let i = 0; i < snapshots.length; i += 100) {
+      if (!valid()) return;
+      const batch = snapshots.slice(i, i + 100);
+      const items = (await getItems({ ids: batch.map((r) => r.id), enableImageTypes: [], fields: [] })).Items;
       for (const it of items) {
-        const r = findDownload(it.Id);
-        if (!r || r.dirty) continue;
-        const position = it.UserData?.PlaybackPositionTicks ?? 0;
-        const played = Boolean(it.UserData?.Played);
-        // A title fixed on the server since (a file name replaced by the real title) follows too.
-        const renamed = it.Name && it.Name !== r.item.Name;
-        if (position !== r.position || played !== r.played || renamed)
-          update(r.id, { position, played, item: { ...r.item, Name: it.Name || r.item.Name, UserData: it.UserData } });
+        if (!valid()) return;
+        const r = batch.find((x) => x.id === it.Id);
+        if (!r || findDownload(it.Id) !== r) {
+          again ||= !!findDownload(it.Id)?.dirty;
+          continue;
+        }
+        const data = it.UserData;
+        if (!data) continue;
+        const position = data.PlaybackPositionTicks ?? 0,
+          played = Boolean(data.Played);
+        const decision = force === r.id && r.dirty ? "device" : compareCheckpoint(r, data);
+        if (decision === "ask") {
+          if (r.conflict?.position !== position || r.conflict?.played !== played || r.conflict?.date !== data.LastPlayedDate)
+            update(r.id, { conflict: { position, played, date: data.LastPlayedDate } });
+        } else if (decision === "server") {
+          if (!r.dirty && !r.conflict && r.position === position && r.played === played && r.lastPlayed === data.LastPlayedDate && r.item.Name === it.Name)
+            continue;
+          update(r.id, {
+            dirty: false,
+            conflict: undefined,
+            position,
+            played,
+            lastPlayed: data.LastPlayedDate,
+            item: { ...r.item, Name: it.Name || r.item.Name, UserData: data },
+          });
+        } else {
+          await updateUserData(r.id, { PlaybackPositionTicks: r.position, Played: r.played, LastPlayedDate: r.lastPlayed });
+          if (!valid()) return;
+          const latest = findDownload(r.id);
+          if (latest?.revision === r.revision && latest?.addedAt === r.addedAt) update(r.id, { dirty: false, conflict: undefined });
+          else again ||= !!latest?.dirty;
+        }
       }
     }
   } catch {
-    /* offline */
+    /* Leave unsent checkpoints pending for reconnect. */
   } finally {
-    syncing = false;
+    syncing.delete(scope);
+    if (again && active === scope)
+      window.setTimeout(() => {
+        if (active === scope) void syncOfflineProgress();
+      }, 250);
   }
 }
 
@@ -481,8 +622,15 @@ export function useDownloadsRunner() {
       pump();
       syncOfflineProgress();
     };
+    if (status !== "signedIn") return;
+    const timer = window.setInterval(() => {
+      if (records.some((r) => r.dirty && !r.conflict)) online();
+    }, 30000);
     window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", online);
+    };
   }, [account, status]);
 }
 

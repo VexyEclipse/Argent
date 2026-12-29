@@ -16,7 +16,9 @@ import { Icon } from "@/components/Icon";
 import { JellyfinMark } from "@/components/JellyfinLogo";
 import { showToast, ToastHost } from "@/components/Toast";
 import { logEvent } from "@/features/diagnostics/log";
-import { castPlay } from "@/features/cast/cast";
+import { useCastBridge, type CastDevice } from "@/features/cast/bridge";
+import { castPlay, castTarget, type CastFrom } from "@/features/cast/cast";
+import { CastMenu } from "@/features/cast/CastMenu";
 import { buildDiagnostics, copyText } from "@/features/diagnostics/report";
 import { around, following } from "@/features/playlists/logic";
 import { isFinished, ratingTarget, shouldPrompt } from "@/features/ratings/logic";
@@ -68,6 +70,9 @@ import { offlineNeighbours, offlineStart } from "@/features/downloads/logic";
 import { OfflineReporter, offlineStream } from "@/features/downloads/offlinePlayback";
 import { findDownload, readDownloads } from "@/features/downloads/store";
 import { FillerBadge } from "@/features/filler/FillerBadge";
+import { useQueue, useProtected } from "@/features/hub/state";
+import { useSession } from "@/features/hub/history";
+import { episodeGap } from "./gap";
 import { useEpisodeTitle } from "@/features/filler/names";
 import { useFillerIds } from "@/features/filler/store";
 import { useSkipLearning, useSkipSegments } from "./learnedSkips";
@@ -115,11 +120,25 @@ function OfflineRoute({ id }: { id: string }) {
     if (window.history.length > 1) navigate(-1);
     else navigate("/downloads", { replace: true });
   }, [navigate]);
-  const playItem = useCallback((target: BaseItem | null | undefined) => target && navigate(`/play/${target.Id}?offline=1&start=0`, { replace: true }), [navigate]);
+  const playItem = useCallback(
+    (target: BaseItem | null | undefined) => target && navigate(`/play/${target.Id}?offline=1&start=0`, { replace: true }),
+    [navigate],
+  );
   if (!record || record.state !== "done") return <PlaybackError message="This title isn't downloaded on this device." onBack={exit} />;
   const start = params.get("start") !== null ? startTicks(record.item, params.get("start")) : offlineStart(record);
   return (
-    <WebPlayer item={record.item} next={next} prev={prev} segments={segments} startTicks={start} subtitleIndex={record.subtitleIndex} position={position} exit={exit} playItem={playItem} offline={record} />
+    <WebPlayer
+      item={record.item}
+      next={next}
+      prev={prev}
+      segments={segments}
+      startTicks={start}
+      subtitleIndex={record.subtitleIndex}
+      position={position}
+      exit={exit}
+      playItem={playItem}
+      offline={record}
+    />
   );
 }
 
@@ -168,8 +187,14 @@ function PlayerRoute({ id }: { id: string }) {
     enabled: Boolean(list && item),
     staleTime: Infinity,
   });
-  const beside = list ? inList.data : neighbours.data;
-  const kept = [shuffle && `&shuffle=${shuffle}`, list && `&list=${list}`, mix !== undefined && `&mix=${mix}`].filter(Boolean).join("");
+  const { ids: order, remove: removeQueued } = useQueue();
+  const queuing = params.has("queue");
+
+  const pos = order.indexOf(id);
+  const after = pos < 0 ? undefined : order[pos + 1];
+  const nextInQueue = useQuery({ queryKey: ["queue-next", after], queryFn: () => getItem(after!), enabled: queuing && !!after });
+  const beside = queuing ? { next: nextInQueue.data ?? null, prev: null } : list ? inList.data : neighbours.data;
+  const kept = [queuing && "&queue=1", shuffle && `&shuffle=${shuffle}`, list && `&list=${list}`, mix !== undefined && `&mix=${mix}`].filter(Boolean).join("");
   const along = `${kept}${place === undefined ? "" : `&at=${place}`}`;
   // Whether the show is still airing: catching up on one isn't finishing it.
   const series = useQuery({
@@ -199,10 +224,11 @@ function PlayerRoute({ id }: { id: string }) {
   const playItem = useCallback(
     (target: BaseItem | null | undefined) => {
       if (!target) return;
+      if (queuing && after === target.Id) removeQueued(id);
       const at = !listed || listed.at < 0 ? undefined : target === listed.next ? listed.at + 1 : target === listed.prev ? listed.at - 1 : undefined;
       navigate(`/play/${target.Id}?start=0${kept}${at === undefined ? "" : `&at=${at}`}`, { replace: true });
     },
-    [navigate, kept, listed],
+    [navigate, kept, listed, queuing, after, id, removeQueued],
   );
   // One picked from the episode list carries on from where it was left.
   const playEpisode = useCallback((target: BaseItem) => navigate(`/play/${target.Id}`, { replace: true }), [navigate]);
@@ -229,8 +255,16 @@ function PlayerRoute({ id }: { id: string }) {
     (async () => {
       const target = getTogether().target;
       if (target && !here) {
-        if (target.CastId) await castPlay({ id: target.CastId, name: target.DeviceName ?? "" }, item, start, version ?? undefined);
-        else await remotePlay(target.Id, list ? await followingInList(list, [id, item.Id], mix, place) : [item.Id], start, version ?? undefined);
+        if (target.CastId) {
+          // Chosen tracks belong to one version; without any, the TV picks the version that suits it.
+          const chosen = audioParam !== undefined || subtitleParam !== undefined;
+          await castPlay({ id: target.CastId, name: target.DeviceName ?? "" }, item, {
+            startTicks: start,
+            mediaSourceId: version ?? (chosen ? pickSource(item.MediaSources, version)?.Id : undefined),
+            audioIndex: audioParam,
+            subtitleIndex: subtitleParam,
+          });
+        } else await remotePlay(target.Id, list ? await followingInList(list, [id, item.Id], mix, place) : [item.Id], start, version ?? undefined);
         logEvent("remote", `Sent ${item.Id} to ${target.DeviceName}`);
         if (!cancelled) navigate("/together", { replace: true });
         return;
@@ -276,7 +310,10 @@ function PlayerRoute({ id }: { id: string }) {
     let next = neighbours.data ? neighbours.data.next : undefined;
     if (next === null && item.SeriesId && !series.isSuccess && !series.isError) next = undefined;
     const target = ratingTarget(item, next, { seasons: readRatingPrefs().rateSeasons, seriesStatus: series.data?.Status });
-    if (isFinished(position.current, duration, outroStart(skipSegments)) && shouldPrompt(target, readRatings(user.Id))) queueRatePrompt(target);
+    if (isFinished(position.current, duration, outroStart(skipSegments))) {
+      if (queuing && !after && pos >= 0) removeQueued(id);
+      if (shouldPrompt(target, readRatings(user.Id))) queueRatePrompt(target);
+    }
   };
   useEffect(
     () => () => {
@@ -365,6 +402,15 @@ function PlayerRoute({ id }: { id: string }) {
       playItem={playItem}
       playEpisode={playEpisode}
       playCopy={(copyId, s) => navigate(`/play/${copyId}?start=${s}&engine=web${along}`, { replace: true })}
+      onCast={
+        inGroup
+          ? undefined
+          : async (device, from) => {
+              await castPlay(device, item, from);
+              setPlayTarget(castTarget(device));
+              navigate("/together", { replace: true });
+            }
+      }
     />
   );
 }
@@ -384,7 +430,11 @@ const nextCode = (next: BaseItem, item: BaseItem) => joinDots([next.SeriesId !==
 async function followingEpisodes(item: BaseItem): Promise<string[]> {
   const all = (await getEpisodes(item.SeriesId!)).Items.filter((e) => e.LocationType !== "Virtual");
   const i = all.findIndex((e) => e.Id === item.Id);
-  return i < 0 ? [item.Id] : all.slice(i, i + 50).map((e) => e.Id);
+  if (i < 0) return [item.Id];
+  const queue = all.slice(i, i + 50);
+  const gap = queue.findIndex((e, n) => n > 0 && episodeGap(queue[n - 1], e));
+  if (gap > 0) showToast("Group queue stops before a possible episode gap.");
+  return (gap > 0 ? queue.slice(0, gap) : queue).map((e) => e.Id);
 }
 
 function PlaybackError({ message, onBack, onRetry }: { message: string; onBack: () => void; onRetry?: () => void }) {
@@ -436,6 +486,8 @@ function WebPlayer(props: {
   playEpisode?: (item: BaseItem) => void;
   /** Switch to another edition's copy of this episode, at this many seconds in. */
   playCopy?: (id: string, seconds: number) => void;
+  /** Carry on watching on a Chromecast. Not given in a group. */
+  onCast?: (device: CastDevice, from: CastFrom) => Promise<void>;
   /** Play this download from the device rather than streaming from the server. */
   offline?: DownloadRecord;
 }) {
@@ -458,6 +510,10 @@ function WebPlayer(props: {
   const [loading, setLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
+  const session = useSession(item, props.offline ? "Offline" : "Browser");
+  useEffect(() => {
+    session.current(current, !playing);
+  }, [session, current, playing]);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(readVolume);
   const [muted, setMuted] = useState(false);
@@ -468,6 +524,8 @@ function WebPlayer(props: {
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [visible, setVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
+  const castBridge = useCastBridge();
+  const canCast = Boolean(castBridge && props.onCast);
   const [scrubbing, setScrubbing] = useState(false);
   const fellBack = useRef(false);
   const pendingSeek = useRef<number | null>(null);
@@ -565,7 +623,12 @@ function WebPlayer(props: {
         hls.current = h;
         let recoveries = 0;
         h.on(HlsCtor.Events.ERROR, (_e, data) => {
-          if (data.fatal || import.meta.env.DEV) logEvent("hls", `${data.type} ${data.details}${data.fatal ? " (fatal)" : ""} ${data.reason ?? data.error?.message ?? ""}`, data.fatal ? "error" : "warn");
+          if (data.fatal || import.meta.env.DEV)
+            logEvent(
+              "hls",
+              `${data.type} ${data.details}${data.fatal ? " (fatal)" : ""} ${data.reason ?? data.error?.message ?? ""}`,
+              data.fatal ? "error" : "warn",
+            );
           if (!data.fatal) return;
           // Recover a media error at most twice; looping recovery hammers the server.
           if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR && recoveries++ < 2) h.recoverMediaError();
@@ -763,6 +826,27 @@ function WebPlayer(props: {
     // iPhone Safari can't put a page element full screen, only the video, in its own player.
     else (video.current as IosVideo | null)?.webkitEnterFullscreen?.();
   }, []);
+  /** Carries on from here on a Chromecast; if it can't be reached, carries on here. */
+  const castTo = async (device: CastDevice) => {
+    setMenu(null);
+    const v = video.current;
+    const wasPlaying = Boolean(v && !v.paused);
+    v?.pause();
+    showToast(`Connecting to ${device.name}…`);
+    try {
+      await props.onCast?.(device, {
+        startTicks: Math.round(props.position.current * TICKS_PER_SECOND),
+        mediaSourceId: stream?.source.Id,
+        audioIndex: stream?.audioIndex,
+        subtitleIndex: stream?.subtitleIndex,
+      });
+      showToast(`Sent to ${device.name}`);
+    } catch (e) {
+      logEvent("cast", `Couldn't play on ${device.name}: ${e instanceof Error ? e.message : e}`, "error");
+      showToast(`Couldn't connect to ${device.name}`);
+      if (wasPlaying) v?.play().catch(() => {});
+    }
+  };
   const goNext = useCallback(() => (syncRef.current?.hasNext ? syncRef.current.next() : props.playItem(next)), [next, props]);
   const goPrev = useCallback(() => (syncRef.current?.hasPrevious ? syncRef.current.previous() : props.playItem(prev)), [prev, props]);
 
@@ -871,16 +955,21 @@ function WebPlayer(props: {
 
   // ---- skip segments & up next ----------------------------------------------------
   const nextIsFiller = useFillerIds(next?.SeriesId).has(next?.Id ?? "");
-  const nextTitle = useEpisodeTitle(next);
+  const hiddenNext = useProtected(next);
+  const name = useEpisodeTitle(next);
+  const gap = episodeGap(item, next);
+  const nextTitle = gap || (hiddenNext ? "Unwatched episode" : name);
   const activeSegment = activeSkip(segments, current);
   const upNext = useUpNext({
     video,
     next: sync ? null : next,
+    onGroupEnd: sync ? () => (sync.hasNext ? sync.next() : exit()) : undefined,
+    gap: !!gap,
     current,
     duration,
     playing,
     // Sleeping at the end of this one: it ends the player rather than moving on.
-    autoplayEnabled: user?.Configuration?.EnableNextEpisodeAutoPlay !== false && !sleepAtEnd,
+    autoplayEnabled: !gap && user?.Configuration?.EnableNextEpisodeAutoPlay !== false && !sleepAtEnd,
     playItem: props.playItem,
     exit,
   });
@@ -908,7 +997,10 @@ function WebPlayer(props: {
     // Not while a skip is being edited: finding its edges means playing through it.
     if (!playing || sync || !reachedStart.current || learning.editor) return;
     // A film's credits always play, also when a playlist goes on after it.
-    const segment = autoSkipNow(segments, current, autoSkip, { hasNext: Boolean(next) && item.Type === "Episode" && !sleepAtEnd, done: autoSkipped.current });
+    const segment = autoSkipNow(segments, current, autoSkip, {
+      hasNext: !gap && Boolean(next) && item.Type === "Episode" && !sleepAtEnd,
+      done: autoSkipped.current,
+    });
     if (!segment) return;
     autoSkipped.current.add(segment.Id);
     if (segment.Type === "Outro") {
@@ -917,17 +1009,13 @@ function WebPlayer(props: {
     }
     seekTo(segment.EndTicks / TICKS_PER_SECOND);
     const watch = { label: "Watch it", run: () => seekTo(segment.StartTicks / TICKS_PER_SECOND) };
-    showToast(`Skipped the ${(segment.Label ?? segment.Type).toLowerCase()}`, segment.Source === "learned" ? [watch, { label: "Adjust", run: learning.adjust }] : watch);
-  }, [current, playing, sync, segments, autoSkip, next, upNext, seekTo, learning, sleepAtEnd]);
+    showToast(
+      `Skipped the ${(segment.Label ?? segment.Type).toLowerCase()}`,
+      segment.Source === "learned" ? [watch, { label: "Adjust", run: learning.adjust }] : watch,
+    );
+  }, [current, playing, sync, segments, autoSkip, next, upNext, seekTo, learning, sleepAtEnd, gap]);
 
-  // A group moves on together when its episode ends.
-  useEffect(() => {
-    const el = video.current;
-    if (!el || !sync) return;
-    const onEnded = () => (sync.hasNext ? sync.next() : exit());
-    el.addEventListener("ended", onEnded);
-    return () => el.removeEventListener("ended", onEnded);
-  }, [sync, exit]);
+  // useUpNext owns the ended event for both solo and group playback.
 
   // ---- keyboard & remote ----------------------------------------------------------
   const skipEditorKey = useMemo(readSkipEditorKey, []);
@@ -952,7 +1040,13 @@ function WebPlayer(props: {
       }
       const onControl = target.closest(".pc button, .seek, .pmenu, .skipedit");
       // With controls up on TV, the D-pad moves between controls.
-      if (platform === "tv" && visible && onControl && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !target.classList.contains("seek")) {
+      if (
+        platform === "tv" &&
+        visible &&
+        onControl &&
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) &&
+        !target.classList.contains("seek")
+      ) {
         const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as const)[e.key as "ArrowUp"];
         if (moveFocus(dir)) e.preventDefault();
         poke();
@@ -1127,7 +1221,9 @@ function WebPlayer(props: {
         ))}
       </video>
 
-      {subs.assTrack && stream && <canvas key={`${stream.playSessionId}-${subs.assTrack.index}`} ref={subs.assCanvas} className="player__ass" aria-hidden="true" />}
+      {subs.assTrack && stream && (
+        <canvas key={`${stream.playSessionId}-${subs.assTrack.index}`} ref={subs.assCanvas} className="player__ass" aria-hidden="true" />
+      )}
 
       {menu === "subtitle-style" && !subs.cueHtml.length && (
         <div className="player__cues" data-back={subtitleStyle.back} data-colour={subtitleStyle.colour} style={cueSize}>
@@ -1165,6 +1261,7 @@ function WebPlayer(props: {
 
       <TopBar
         item={item}
+        canCast={canCast}
         menu={menu}
         setMenu={setMenu}
         onBack={exit}
@@ -1206,7 +1303,7 @@ function WebPlayer(props: {
         <div className="upnext upnext--still fade-in" role="dialog" aria-label="Still watching?">
           <div className="upnext__text">
             <span className="eyebrow">Paused</span>
-            <span className="upnext__title">Are you still watching?</span>
+            <span className="upnext__title">{gap ? "Episode gap" : "Are you still watching?"}</span>
             <span className="upnext__code">
               Next: {nextCode(next, item)} · {nextTitle}
             </span>
@@ -1225,7 +1322,7 @@ function WebPlayer(props: {
       {upNext.showUpNext && next && !upNext.stillWatching && (
         <div className="upnext fade-in" role="dialog" aria-label="Up next">
           <div className="upnext__thumb">
-            <Artwork image={landscapeImage(next, 480)} alt="" />
+            <Artwork image={hiddenNext ? null : landscapeImage(next, 480)} alt="" />
           </div>
           <div className="upnext__text">
             <span className="eyebrow">Up next{upNext.countdown !== null ? ` · ${upNext.countdown}s` : ""}</span>
@@ -1236,7 +1333,7 @@ function WebPlayer(props: {
             </span>
             <div className="upnext__actions">
               <button className="btn btn--primary btn--sm" onClick={() => props.playItem(next)} autoFocus>
-                <Icon name="play" size={14} /> {next.Type === "Episode" ? "Next episode" : "Play next"}
+                <Icon name="play" size={14} /> {gap ? "Continue anyway" : next.Type === "Episode" ? "Next episode" : "Play next"}
                 {platform === "desktop" && <kbd className="kbd">S</kbd>}
               </button>
               <button className="btn btn--ghost btn--sm" onClick={upNext.dismiss}>
@@ -1313,6 +1410,7 @@ function WebPlayer(props: {
         onFullscreen={toggleFullscreen}
       />
 
+      {menu === "cast" && canCast && <CastMenu onPick={castTo} onClose={() => setMenu(null)} />}
       {menu === "info" && stream && <PlaybackInfo stream={stream} onCopyDiagnostics={copyDiagnostics} />}
 
       <ToastHost />

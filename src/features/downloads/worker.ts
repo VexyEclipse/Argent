@@ -3,9 +3,7 @@
 // worker so a long download never holds up the page. A file that was cut off resumes where
 // it stopped when the server allows (Original files); a conversion starts again.
 
-export type WorkerRequest =
-  | { type: "fetch"; job: string; url: string; dir: string; file: string; resume: boolean }
-  | { type: "cancel"; job: string };
+export type WorkerRequest = { type: "fetch"; job: string; url: string; dir: string; file: string; resume: boolean } | { type: "cancel"; job: string };
 
 export type WorkerReply =
   | { type: "progress"; job: string; bytes: number; total?: number }
@@ -39,6 +37,7 @@ async function run(m: Extract<WorkerRequest, { type: "fetch" }>) {
     if (!response.ok || !response.body) throw new Error(`The server answered ${response.status}`);
     // The server sent the whole file rather than the rest of it: start over.
     if (at > 0 && response.status !== 206) at = 0;
+    if (at && !response.headers.get("content-range")?.startsWith("bytes " + at + "-")) throw new Error("Invalid resume range");
     handle.truncate(at);
     const length = Number(response.headers.get("content-length")) || 0;
     const total = length ? at + length : undefined;
@@ -47,12 +46,15 @@ async function run(m: Extract<WorkerRequest, { type: "fetch" }>) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      at += handle.write(value, { at });
+      const written = handle.write(value, { at });
+      if (written !== value.length) throw new Error("Partial write. Check free space.");
+      at += written;
       if (Date.now() - last > PROGRESS_EVERY_MS) {
         last = Date.now();
         scope.postMessage({ type: "progress", job: m.job, bytes: at, total } satisfies WorkerReply);
       }
     }
+    if (total && at !== total) throw new Error("Incomplete file");
     handle.flush();
     scope.postMessage({ type: "done", job: m.job, bytes: at } satisfies WorkerReply);
   } catch (e) {

@@ -1,18 +1,10 @@
-// Episode stills: for administrators, each episode's picture is replaced with its still from
-// the library's metadata providers (TheMovieDb and the like) instead of a frame grabbed from
-// the video, which can land on an opening or a title card. Jellyfin downloads and saves the
-// still itself, so every app shows it; with "save artwork into media folders" on, that
-// replaces the episode's -thumb.jpg beside the video. Each episode is done once, as its
-// season is opened; one the providers have no still for keeps its picture. A finished
-// season is recorded in the account, so other devices skip it. After that a show is only
-// looked at again for episodes added since, when it's re-identified (its provider ids
-// change, so its stills may be different ones), or when "Fix episode titles and
-// pictures" asks for it in Refresh metadata.
+// Opt-in artwork filling for administrators. Opening a season can fill a missing still.
+// Existing images are edited explicitly in the image editor.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
-import { downloadRemoteImage, getRemoteImages, type RemoteImage } from "@/api/manage";
+import { downloadRemoteImage, getItemImages, getRemoteImages, type RemoteImage } from "@/api/manage";
 import { createSyncedMap } from "@/api/syncedMap";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -36,9 +28,9 @@ const subscribe = (fn: () => void) => {
 
 export function readStillsPref(): boolean {
   try {
-    return localStorage.getItem(PREF_KEY) !== "false";
+    return localStorage.getItem(PREF_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -131,12 +123,7 @@ function markDone(seriesId: string, ids: string[]) {
 export function pickStill(images: RemoteImage[]): RemoteImage | null {
   const usable = images.filter((i) => i.Url && !(i.Width && i.Height && i.Height > i.Width));
   if (!usable.length) return null;
-  const rank = (i: RemoteImage) => [
-    /themoviedb|tmdb/i.test(i.ProviderName ?? "") ? 1 : 0,
-    i.CommunityRating ?? 0,
-    i.VoteCount ?? 0,
-    i.Width ?? 0,
-  ];
+  const rank = (i: RemoteImage) => [/themoviedb|tmdb/i.test(i.ProviderName ?? "") ? 1 : 0, i.CommunityRating ?? 0, i.VoteCount ?? 0, i.Width ?? 0];
   return [...usable].sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
@@ -149,7 +136,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const running = new Set<string>();
 
 /**
- * Replaces episodes' pictures with provider stills, one at a time, remembering each as
+ * Fills missing episode pictures with provider stills, one at a time, remembering each as
  * done. Stops at the first failure (server or provider unreachable), so the rest are tried
  * next time. `complete` says whether every episode was reached.
  */
@@ -163,7 +150,8 @@ export async function fetchStills(
     if (opts.stopped?.()) return { saved, complete: false };
     try {
       const still = pickStill((await getRemoteImages(e.Id, "Primary")).Images);
-      if (still?.Url) {
+      if (still?.Url && !(await getItemImages(e.Id)).some((img) => img.ImageType === "Primary")) {
+        if (opts.stopped?.()) return { saved, complete: false };
         await downloadRemoteImage(e.Id, "Primary", still.Url);
         saved++;
       }
@@ -171,7 +159,7 @@ export async function fetchStills(
     } catch (err) {
       // The server answered with an error for this episode (the provider doesn't know it):
       // it keeps its picture and isn't asked again. No answer at all: stop and try later.
-      if (!(err instanceof ApiError)) return { saved, complete: false };
+      if (!(err instanceof ApiError) || err.status !== 404) return { saved, complete: false };
       markDone(seriesId, [e.Id]);
     }
     opts.onProgress?.(i + 1, episodes.length);
@@ -191,15 +179,15 @@ export function markSeasonsDone(userId: string, seriesId: string, episodes: Base
 }
 
 /**
- * Replaces the pictures of a season's episodes with provider stills, one episode at a time,
+ * Fills missing pictures of a season's episodes with provider stills, one episode at a time,
  * while the season is on screen (administrators, when the setting is on). Reports how many
  * are left, for a progress line.
  */
 export function useEpisodeStills(seriesId: string, episodes: BaseItem[] | undefined, seriesIds?: Record<string, string>): { left: number; total: number } {
   const { isAdmin, user } = useAuth();
   const on = useStillsPref();
-  const finished = seasonsDone.use();
-  const matches = showMatches.use();
+  const finished = seasonsDone.use(isAdmin && on);
+  const matches = showMatches.use(isAdmin && on);
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState({ left: 0, total: 0 });
   const match = seriesIds ? matchKey(seriesIds) : "";
@@ -213,7 +201,7 @@ export function useEpisodeStills(seriesId: string, episodes: BaseItem[] | undefi
       return;
     }
     const known = { doneHere: new Set(readDone()[seriesId] ?? []), seasons: finished, rematched: false };
-    const todo = episodes.filter((e) => needsStill(e, seriesId, known));
+    const todo = episodes.filter((e) => !e.ImageTags?.Primary && needsStill(e, seriesId, known));
     const key = `${seriesId}:${todo.map((e) => e.Id).join(",")}`;
     if (!todo.length || running.has(key)) return;
     running.add(key);
@@ -224,7 +212,7 @@ export function useEpisodeStills(seriesId: string, episodes: BaseItem[] | undefi
         stopped: () => stopped,
         onProgress: (n, total) => setProgress({ left: total - n, total }),
       });
-      if (complete) markSeasonsDone(user.Id, seriesId, todo, match || undefined);
+      if (!stopped && complete) markSeasonsDone(user.Id, seriesId, todo, match || undefined);
       if (saved) {
         // New pictures have new image tags: lists, cards and the player pick them up.
         queryClient.invalidateQueries({ queryKey: ["episodes", seriesId] });

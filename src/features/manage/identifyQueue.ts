@@ -23,6 +23,7 @@ export interface IdentifyJob {
   replaceImages: boolean;
   /** The item was locked: unlock it first, or the new details wouldn't be saved. */
   unlock: boolean;
+  lock?: boolean;
   state: JobState;
   error?: string;
   /** Which server and user queued it (another account's queue is left alone). */
@@ -102,7 +103,11 @@ export function setIdentifyQueryClient(qc: QueryClient) {
   if (jobs.some((j) => j.state === "queued")) void run();
 }
 
-export function queueIdentify(item: Pick<BaseItem, "Id" | "Name">, match: RemoteSearchResult, opts: { replaceImages: boolean; unlock: boolean }) {
+export function queueIdentify(
+  item: Pick<BaseItem, "Id" | "Name">,
+  match: RemoteSearchResult,
+  opts: { replaceImages: boolean; unlock: boolean; lock?: boolean },
+) {
   const owner = ownerKey();
   // A newer choice for the same title replaces one still waiting.
   jobs = jobs.filter((j) => !(j.itemId === item.Id && j.state === "queued" && j.owner === owner));
@@ -115,6 +120,7 @@ export function queueIdentify(item: Pick<BaseItem, "Id" | "Name">, match: Remote
       match,
       replaceImages: opts.replaceImages,
       unlock: opts.unlock,
+      lock: opts.lock,
       state: "queued",
       owner,
       addedAt: Date.now(),
@@ -161,7 +167,17 @@ async function run() {
       update(job.id, { state: "running" });
       try {
         if (job.unlock) await updateItemMetadata(job.itemId, { LockData: false });
-        await applyMatch(job.itemId, job.match, job.replaceImages);
+        let matched = false;
+        try {
+          if (ownerKey() !== owner) throw new Error("Profile changed. Retry with the original profile.");
+          await applyMatch(job.itemId, job.match, job.replaceImages);
+          matched = true;
+        } finally {
+          if (job.unlock || (matched && job.lock)) {
+            if (ownerKey() !== owner) throw new Error("Profile changed. Check the metadata lock.");
+            await updateItemMetadata(job.itemId, { LockData: true });
+          }
+        }
         update(job.id, { state: "done", finishedAt: Date.now() });
         showToast(`Identified ${job.itemName} as ${job.match.Name ?? "the chosen title"}`);
         refresh();

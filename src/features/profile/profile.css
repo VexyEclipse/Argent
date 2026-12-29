@@ -419,6 +419,8 @@
   letter-spacing: -0.045em;
   /* A big first digit has room of its own to the left: line it up with the words. */
   margin-left: -0.04em;
+  /* The comma hangs below the digits: keep it clear of the words underneath. */
+  padding-bottom: 0.12em;
 }
 .mp-headline__label {
   max-width: 26ch;

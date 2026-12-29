@@ -4,6 +4,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { useReorder } from "@/components/useReorder";
+import { ManageShelves } from "@/features/search/Shelves";
 import { SettingsSection } from "@/features/profile/SettingsLayout";
 import { savedSections } from "@/features/recommendations/useRecommendations";
 import { HOME_ROWS, type HomeRowId } from "./rowOrder";
@@ -101,6 +102,7 @@ export function HomeRowsSettings() {
       <span className="sr-only" role="status">
         {said}
       </span>
+      <ManageShelves />
     </SettingsSection>
   );
 }

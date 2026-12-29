@@ -22,6 +22,12 @@ const keyOf = (name: string) => {
   return SAME[n] ?? n;
 };
 
+/** What a genre comes down to, for comparing titles: "Sci-Fi & Fantasy" is science fiction and fantasy. */
+export const genreParts = (name: string): string[] => {
+  const key = keyOf(name);
+  return PARTS[key] ?? [key];
+};
+
 export function mergeGenres<T extends Genre>(genres: T[]): MergedGenre<T>[] {
   const groups = new Map<string, T[]>();
   for (const g of genres) {

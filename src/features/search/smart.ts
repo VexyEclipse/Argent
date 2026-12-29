@@ -18,12 +18,22 @@ export interface SmartQuery {
   /** Words that aren't a filter: matched against titles. */
   text: string;
   kinds: Kind[];
+  animeLibraries?: string[];
   /** Each group is one thing asked for ("comedy"); an item needs a genre from every group. */
   genres: string[][];
   years?: { from: number; to: number };
   minMinutes?: number;
   maxMinutes?: number;
   minRating?: number;
+  myRating?: number;
+  unrated?: boolean;
+  unstarted?: boolean;
+  complete?: boolean;
+  minEpisodes?: number;
+  subtitle?: string;
+  audio?: string;
+  theme?: string;
+  dormant?: number;
   played?: boolean;
   favorite?: boolean;
   /** "with Tom Hanks", "directed by Nolan". */
@@ -149,12 +159,55 @@ export function parseSmartQuery(input: string, opts: { genres?: string[]; now?: 
 
   // "something like Interstellar": at the start, or after a kind ("anime like …"), so a
   // title with "like" in it ("Some Like It Hot") stays a title.
-  each(/(^\s*|\b(?:something|anything|stuff|movies?|films?|shows?|series|anime|ones?)\s+)(like|similar to)\s+(\S.*?)\s*$/i, (m, start, end) => {
-    const from = start + m[1].length;
-    const what = original(from + m[2].length, end);
-    if (!what) return;
-    q.like = what;
-    chip("like", `Like ${what}`, from, end);
+  each(
+    /(^\s*|\b(?:something|anything|stuff|movies?|films?|shows?|series|anime|ones?)\s+)(like|similar to)\s+("[^"]+"|\S.*?)(?=\s+(?:under|over|rated|before|after|between|since|from|with|i rated|community)\s+|\s*$)/i,
+    (m, start, end) => {
+      const from = start + m[1].length;
+      const what = original(from + m[2].length, end).replace(/^"|"$/g, "");
+      if (!what) return;
+      q.like = what;
+      chip("like", `Like ${what}`, from, end);
+    },
+  );
+
+  const literal: string[] = [];
+  each(/"([^"]+)"/, (_m, s, e) => {
+    literal.push(input.slice(s + 1, e - 1));
+    blank(s, e);
+  });
+  each(/\b(?:i rated|my (?:score|rating))\s*(10(?:\.0+)?|\d(?:\.\d{1,2})?)(?![\d.])(?:\+|\/10)?/i, (m, s, e) => {
+    q.myRating = Number(m[1]);
+    chip("mine", "My rating " + m[1] + "+", s, e);
+  });
+  each(/\bunrated by me\b/i, (_m, s, e) => {
+    q.unrated = true;
+    chip("unrated", "Unrated by me", s, e);
+  });
+  each(/\b(?:unstarted|never started|i haven['’]t started)\b/i, (_m, s, e) => {
+    q.unstarted = true;
+    chip("unstarted", "Never started", s, e);
+  });
+  each(/\b(?:complete seasons?|no gaps)\b/i, (_m, s, e) => {
+    q.complete = true;
+    chip("complete", "No known gaps", s, e);
+  });
+  each(/\b(?:at least\s+)?(\d+)\+?\s+episodes?\b/i, (m, s, e) => {
+    q.minEpisodes = Number(m[1]);
+    chip("count", m[1] + "+ episodes", s, e);
+  });
+  each(/\b(?:started (?:over )?|inactive )(\d+) months?(?: ago)?\b/i, (m, s, e) => {
+    q.dormant = Number(m[1]);
+    chip("idle", "Inactive " + m[1] + " months", s, e);
+  });
+  each(/\b(?:with )?(english|japanese|swedish|german|spanish|french|korean|chinese) (subtitles?|subs?|audio|dub)\b/i, (m, s, e) => {
+    const type = m[2].startsWith("s") ? "subtitle" : "audio";
+    q[type] = m[1];
+    chip(type, m[1] + " " + m[2], s, e);
+  });
+  each(/\b(isekai|reincarnation|progression|time travel|overpowered protagonist)\b/i, (m, s, e) => {
+    if (opts.genres?.some((g) => g.toLowerCase() === m[1])) return;
+    q.theme = m[1];
+    chip("theme", original(s, e), s, e);
   });
 
   each(new RegExp(String.raw`\b(with|starring|featuring|feat\.?|directed by|director)\s+(\S.*?)${STOP}`, "i"), (m, start, end) => {
@@ -238,12 +291,12 @@ export function parseSmartQuery(input: string, opts: { genres?: string[]; now?: 
 
   // Ratings.
   each(
-    /\b(?:rated|rating|score[ds]?)\s*(?:of\s+|above\s+|over\s+|at least\s+|>=?\s*)?(\d(?:\.\d)?)\s*(?:\+|\/10|or (?:more|higher|better|above))?|\b(\d(?:\.\d)?)\s*\+\s*(?:rated|rating|stars?)?/i,
+    /\b(?:community(?: rating)?|rated|rating|score[ds]?)\s*(?:of\s+|above\s+|over\s+|at least\s+|>=?\s*)?(10(?:\.0+)?|\d(?:\.\d{1,2})?)(?![\d.])\s*(?:\+|\/10|or (?:more|higher|better|above))?|\b(10(?:\.0+)?|\d(?:\.\d{1,2})?)\s*\+\s*(?:rated|rating|stars?)?/i,
     (m, s, e) => {
       const n = Number(m[1] ?? m[2]);
       if (!(n > 0 && n <= 10) || q.minRating) return;
       q.minRating = n;
-      chip("rating", `Rated ${n}+`, s, e);
+      chip("rating", `Community ${n}+`, s, e);
     },
   );
   each(/\b(?:highly rated|top[- ]rated|best[- ]rated|highest[- ]rated|critically acclaimed|acclaimed|well[- ]reviewed|best)\b(?=\s|$)/i, (m, s, e) => {
@@ -353,5 +406,6 @@ export function parseSmartQuery(input: string, opts: { genres?: string[]; now?: 
     q.chips = q.chips.filter((c) => c.key !== "years");
     q.text = q.chips.length ? leftover() : title(input);
   }
+  if (literal.length) q.text = [...literal, leftover()].filter(Boolean).join(" ");
   return q;
 }
