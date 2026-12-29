@@ -272,6 +272,12 @@ const assert = require("node:assert/strict");
         assert.deepEqual(errors, [], label);
         assert.equal(info.overflow, 0, label);
         assert.deepEqual(info.unnamed, [], label);
+        if (route === "/hub/discover" && platform === "tv") {
+          const menu = page.locator(".more-actions > summary").first();
+          await menu.focus();
+          await page.keyboard.press("Enter");
+          await page.getByRole("button", { name: "+ Calendar", exact: true }).first().waitFor();
+        }
         if (mode === "401") {
           assert.match(info.text, /Sign in again/);
           assert.doesNotMatch(info.text, /Saved offline/);
@@ -334,20 +340,33 @@ const assert = require("node:assert/strict");
           await go("/hub/queue");
           await check("Play queue");
           await go("/hub/discover");
-          await btn("Find something new").click();
+
           await check("First World");
-          const list = await page.locator(".hub-grid").innerText();
+          const list = await page.locator(".discovery").innerText();
           if (list.includes("GATE")) throw Error("owned work shown");
           console.log("Owned title filtered");
+          await btn("+ To Be Added").first().click();
+          await go("/hub/discover");
+          await btn("To Be Added · 1").click();
+          await check("First World");
+          await page.locator(".more-actions > summary").first().click();
           await btn("+ Calendar").first().click();
+          await btn("Remove from list").first().click();
+          await check("Your list is empty");
           await go("/hub/calendar");
           await check("First World");
+          await btn("Show date").first().click();
+          await check("December 2010");
+          await btn("Next month").click();
+          await check("January 2011");
+          await btn("Today").click();
           await go("/search?q=anime%20rated%2010");
           await check("Community 10+");
           await btn("+ Pin on Home").click();
           await check("Unpin from Home");
           await go("/");
           await check("anime rated 10");
+          assert.equal(await page.locator(".home__rows > .studio-actions").count(), 0);
           if (errors.length) throw Error(errors.join(" "));
         } catch (e) {
           console.log((await page.locator("body").innerText()).slice(0, 1200), errors);

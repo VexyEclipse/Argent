@@ -6,11 +6,19 @@ import type { Part } from "./state";
 
 const fields = `id idMal format status type isAdult seasonYear startDate{year month day} episodes averageScore genres
  description(asHtml:false) siteUrl title{romaji english native} synonyms coverImage{large} bannerImage studios(isMain:true){nodes{name}}`;
-const query = `query($page:Int,$tag:String,$text:String,$id:Int,$detail:Boolean!){
- Page(page:$page,perPage:40){media(type:ANIME,isAdult:false,tag:$tag,search:$text,id:$id,sort:POPULARITY_DESC){
- ${fields}
- relations{edges{relationType node{id idMal type title{romaji english} ... @include(if:$detail){${fields} relations{edges{relationType node{id idMal type title{romaji english}}}}}}}}
- }}}`;
+const relationFields = "id idMal type title{romaji english}";
+const simpleRelations = "relations{edges{relationType node{" + relationFields + "}}}";
+function queryFor(detail: boolean, search: boolean) {
+  const relations = detail ? "relations{edges{relationType node{" + fields + " " + simpleRelations + "}}}" : simpleRelations;
+  return `query($page:Int,$tag:String,$text:String,$id:Int){
+    Page(page:$page,perPage:${detail ? 1 : 40}){
+      media(type:ANIME,isAdult:false,tag:$tag,search:$text,id:$id,sort:${search ? "SEARCH_MATCH" : "POPULARITY_DESC"}){
+        ${fields}
+        ${relations}
+      }
+    }
+  }`;
+}
 interface Node {
   id: number;
   type: string;
@@ -25,9 +33,7 @@ export type Candidate = TrendEntry & { date?: string; status?: string; medium: s
 function parse(n: Node): Candidate | undefined {
   if (n.type !== "ANIME" || n.isAdult !== false) return;
   const entry = parseAniList({ data: { Page: { media: [n] } } })[0];
-  const d = n.startDate;
-  const date = d?.year && d.month && d.day ? [d.year, String(d.month).padStart(2, "0"), String(d.day).padStart(2, "0")].join("-") : undefined;
-  if (entry) return { ...entry, date, medium: n.format, status: n.status };
+  if (entry) return { ...entry, medium: n.format, status: n.status };
 }
 export async function catalogue(opts: { tag?: string; text?: string; id?: number; page?: number }, signal?: AbortSignal) {
   const response = await fetch("https://graphql.anilist.co", {
@@ -36,8 +42,8 @@ export async function catalogue(opts: { tag?: string; text?: string; id?: number
     referrerPolicy: "no-referrer",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      query: opts.id ? query.replace("perPage:40", "perPage:1") : opts.text ? query.replace("POPULARITY_DESC", "SEARCH_MATCH") : query,
-      variables: { page: 1, ...opts, detail: !!opts.id },
+      query: queryFor(!!opts.id, !!opts.text),
+      variables: { page: 1, ...opts },
     }),
     signal,
   });

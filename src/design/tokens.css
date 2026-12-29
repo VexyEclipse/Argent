@@ -37,7 +37,7 @@
 
   /* State */
   --danger: #d9a3a3; /* muted, used only for destructive confirmations */
-  --focus-ring: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--silver-100);
+  --focus-ring: 0 0 0 2px rgb(195 208 225 / 0.72);
 
   /* Typography */
   --font-display: "Inter Tight", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;

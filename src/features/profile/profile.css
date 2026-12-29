@@ -367,6 +367,7 @@
   }
 }
 .profile__about {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 10px;

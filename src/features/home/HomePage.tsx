@@ -422,20 +422,6 @@ export function HomePage() {
       <TvSpotlight />
 
       <div className="home__rows">
-        <div className="studio-actions">
-          <Link className="chip" to="/hub">
-            Franchises
-          </Link>
-          <Link className="chip" to="/hub/discover">
-            Find something new
-          </Link>
-          <Link className="chip" to="/hub/calendar">
-            Calendar
-          </Link>
-          <Link className="chip" to="/hub/queue">
-            Play Next
-          </Link>
-        </div>
         {[resume, nextUp, recent, anime, series, movies, watchlist, collections].map(
           (q, i) =>
             q.isError && (

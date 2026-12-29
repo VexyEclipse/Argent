@@ -17,6 +17,7 @@ export interface Reminder {
 
 const reminders = createSyncedMap<Reminder>({ prefsId: "argent-reminders", field: "reminders", storageKey: "argent.reminders", max: 300 });
 
+export const useAllReminders = () => reminders.use();
 export const readReminders = (userId: string) => reminders.read(userId);
 
 /** Shows that can be reminded: series still running (or not known to have ended). */

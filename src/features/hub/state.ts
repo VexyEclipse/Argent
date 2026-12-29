@@ -9,9 +9,10 @@ function map<T>(field: string, max = 500) {
 }
 export const options = map<boolean>("options");
 export const links = map<string>("links");
+export const additions = map<{ entry: TrendEntry; date?: string; at: number }>("toAdd");
 export const plans = map<{ entry: TrendEntry; date?: string; state: string }>("plans");
 export type ResponseKind = "Not interested" | "Snooze 30 days" | "Seen elsewhere" | "Wrong match" | "More like this";
-export const reactions = map<{ kind: ResponseKind; at: number; title: string; genres: string[] }>("reactions");
+export const reactions = map<{ kind: ResponseKind; at: number; title: string; poster?: string; genres: string[] }>("reactions");
 export const reactKinds: ResponseKind[] = ["More like this", "Snooze 30 days", "Seen elsewhere", "Wrong match", "Not interested"];
 export function muted(r?: { kind: ResponseKind; at: number }, now = Date.now()) {
   return !!r && r.kind !== "More like this" && (r.kind !== "Snooze 30 days" || now - r.at < 30 * 86400000);

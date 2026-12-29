@@ -1,23 +1,19 @@
-import { useState, useMemo, useSyncExternalStore } from "react";
+import { useState, useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
 import { normaliseTitle, baseTitle } from "@/api/titles";
 import { getEpisodes, getItemFull } from "@/api/jellyfin";
-import { libraryQuery } from "@/features/recommendations/data";
-import { readRatings, subscribeRatings } from "@/features/ratings/store";
-import { posterImage } from "@/api/images";
-import { Artwork } from "@/components/Artwork";
+import { Art, ArtProvider, Spotlight, Meter } from "./Presentation";
+import { Discover } from "./Discover";
+import { Calendar } from "./Calendar";
 import { useVault } from "@/features/vault/store";
 import { gaps, inventoryLabel } from "@/features/vault/inventory";
-import { useComingUp } from "@/features/upcoming/useComingUp";
-import { readReminders } from "@/features/upcoming/reminders";
 import { RequestTitle } from "@/features/requests/RequestTitle";
-import { ExternalSheet } from "@/features/trending/ExternalCard";
 import { matchEvidence, type TrendEntry } from "@/features/trending/logic";
-import { options, families, plans, links, reactions, muted, reactKinds, useQueue, type Family, type Part } from "./state";
-import { matches, asPart, catalogue, taste, type Candidate } from "./catalogue";
+import { options, families, links, useQueue, type Family, type Part } from "./state";
+import { matches, asPart, catalogue, type Candidate } from "./catalogue";
 import { History, Feedback, Health } from "./Reports";
 
 const tabs = [
@@ -41,7 +37,7 @@ export default function Hub() {
   const { tab = "" } = useParams();
   const id = useId();
   const prefs = options.use();
-  const index = useLibraryIndex();
+  const index = useLibraryIndex(!["history", "health", "queue"].includes(tab));
   return (
     <div className="page hub">
       <div className="hub-heading">
@@ -59,32 +55,39 @@ export default function Hub() {
       </div>
       <nav className="studio-actions hub-tabs" aria-label="Library tools" data-nav-row>
         {tabs.map(([path, label]) => (
-          <Link className={"chip" + (tab === path ? " is-active" : "")} key={path} to={path ? "/hub/" + path : "/hub"}>
+          <Link
+            aria-current={tab === path ? "page" : undefined}
+            className={"chip" + (tab === path ? " is-active" : "")}
+            key={path}
+            to={path ? "/hub/" + path : "/hub"}
+          >
             {label}
           </Link>
         ))}
       </nav>
-      {index.isError ? (
-        <button className="chip" onClick={() => void index.refetch()}>
-          Library unavailable · Retry
-        </button>
-      ) : !index.data ? (
-        <p role="status">Reading your library…</p>
-      ) : tab === "discover" ? (
-        <Discover index={index.data} />
-      ) : tab === "queue" ? (
-        <Queue />
-      ) : tab === "calendar" ? (
-        <Calendar index={index.data} />
-      ) : tab === "health" ? (
-        <Health />
-      ) : tab === "feedback" ? (
-        <Feedback index={index.data} />
-      ) : tab === "history" ? (
-        <History />
-      ) : (
-        <Franchises index={index.data} />
-      )}
+      <ArtProvider id={id}>
+        {tab === "history" ? (
+          <History />
+        ) : tab === "queue" ? (
+          <Queue />
+        ) : tab === "health" ? (
+          <Health />
+        ) : index.isError && !index.data ? (
+          <button className="chip" onClick={() => void index.refetch()}>
+            Library unavailable · Retry
+          </button>
+        ) : !index.data ? (
+          <p role="status">Reading your library…</p>
+        ) : tab === "discover" ? (
+          <Discover index={index.data} Match={Match} />
+        ) : tab === "calendar" ? (
+          <Calendar index={index.data} Match={Match} />
+        ) : tab === "feedback" ? (
+          <Feedback index={index.data} />
+        ) : (
+          <Franchises index={index.data} />
+        )}
+      </ArtProvider>
     </div>
   );
 }
@@ -174,48 +177,74 @@ function Franchises({ index }: { index: IndexEntry[] }) {
     search(index.find((i) => i.id === key)?.name ?? lists[key]?.name ?? "");
     sort("custom");
   }
-  if (!active)
+  if (!active) {
+    const saved = Object.entries(lists).filter(([, f]) => !onlyMissing || f.parts.some((p) => p.entry?.format === "movie" && !lookup(p.entry).id));
+    const picks = index
+      .filter((i) => i.type === "Series" && !lists[i.id])
+      .sort((a, b) => (entries.get(b.id)?.seasons ?? 0) - (entries.get(a.id)?.seasons ?? 0))
+      .slice(0, 18);
+    const lead = saved[0];
+    const hero = lead?.[0] ?? picks[0]?.id ?? index[0]?.id;
+    const name = lead?.[1].name ?? picks[0]?.name ?? index[0]?.name ?? "";
     return (
       <>
-        <p>Start with a series or film. Add its seasons, specials and related titles, then set the order you want to watch them in.</p>
-        <LocalSearch index={index} label="Find a starting title" onChoose={(i) => open(i.id)} />
-        <div className="studio-actions">
+        <Spotlight id={hero} name={name}>
+          <div className="eyebrow">{lead ? "Your watch order" : "Build a watch order"}</div>
+          <h2>{name || "Start a franchise"}</h2>
+          <p>
+            {lead ? lead[1].parts.length + " entries in your watch order" : "Bring seasons, films and specials together in the order you want to watch them."}
+          </p>
+          {hero && (
+            <button className="chip is-active" onClick={() => open(hero)}>
+              {lead ? "Open franchise" : "Start with this title"}
+            </button>
+          )}
+        </Spotlight>
+        <div className="studio-actions shelf-tools">
           <h2>Saved franchises</h2>
+          <LocalSearch index={index} label="Find a starting title" onChoose={(i) => open(i.id)} />
           <button className="chip" aria-pressed={onlyMissing} onClick={() => filter(!onlyMissing)}>
             {onlyMissing ? "Show all" : "Missing films"}
           </button>
         </div>
-        {Object.entries(lists)
-          .filter(([, f]) => !onlyMissing || f.parts.some((p) => p.entry?.format === "movie" && !lookup(p.entry).id))
-          .map(([k, f]) => (
-            <button className="hub-line" key={k} onClick={() => open(k)}>
-              <strong>{f.name}</strong>
-              <span>{f.parts.length} entries</span>
-            </button>
-          ))}
-        {!Object.keys(lists).length && <p>Choose a title above or open a suggestion below to create your first list.</p>}
-        <h2>From your collection</h2>
-        <div className="hub-grid">
-          {index
-            .filter((i) => i.type === "Series")
-            .sort((a, b) => (entries.get(b.id)?.seasons ?? 0) - (entries.get(a.id)?.seasons ?? 0))
-            .slice(0, 18)
-            .map((i) => (
-              <button className="hub-box" key={i.id} onClick={() => open(i.id)}>
-                {entries.get(i.id)?.tag && (
-                  <div className="hub-poster">
-                    <Artwork image={posterImage({ Id: i.id, Name: i.name, Type: i.type, ImageTags: { Primary: entries.get(i.id)?.tag } }, 360)} alt="" />
-                  </div>
-                )}
-                <strong>{i.name}</strong>
-                <small>
-                  {i.year} · {entries.get(i.id)?.episodes ?? "—"} episodes
-                </small>
+        {!saved.length && <p>{onlyMissing ? "No saved franchises with missing films." : "Choose a title to start your first watch order."}</p>}
+        <div className="family-grid">
+          {saved.map(([k, f]) => {
+            const count = f.parts.filter((p) => (p.entry ? lookup(p.entry).id : p.id && index.some((i) => i.id === p.id))).length;
+            return (
+              <button key={k} className="family-card" onClick={() => open(k)}>
+                <Art id={k} name={f.name} wide />
+                <span>
+                  <strong>{f.name}</strong>
+                  <small>
+                    {count} of {f.parts.length} in library
+                  </small>
+                  <Meter value={count} total={f.parts.length} label={count + " matched"} />
+                </span>
               </button>
-            ))}
+            );
+          })}
         </div>
+        {!!picks.length && (
+          <>
+            <h2>From your collection</h2>
+            <div className="poster-grid">
+              {picks.map((i) => {
+                const record = entries.get(i.id);
+                return (
+                  <button className="poster-link" key={i.id} onClick={() => open(i.id)}>
+                    <Art id={i.id} name={i.name} tag={record?.tag} />
+                    <strong>{i.name}</strong>
+                    <small>{[i.year, record?.episodes ? record.episodes + " episodes" : "Series"].filter(Boolean).join(" · ")}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </>
     );
+  }
   const parts = active.parts;
   const update = (parts: Part[]) => save({ ...active, parts });
   const add = (p: Part[]) => {
@@ -294,7 +323,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
           {family ? "Saved" : "Save franchise"}
         </button>
       </div>
-      <div className="hub-box hub-lead">
+      <Spotlight id={selected} name={active.name}>
         <div className="eyebrow">
           {visible.filter((p) => p.id && index.some((i) => i.id === p.id)).length} of {visible.length} matched · {visible.filter(seasonPlayed).length} watched
         </div>
@@ -319,14 +348,16 @@ function Franchises({ index }: { index: IndexEntry[] }) {
             {hideOptional ? "Include optional" : "Hide optional"}
           </button>
         </div>
-      </div>
+        <Meter value={visible.filter(seasonPlayed).length} total={visible.length} label="Watch progress" />
+      </Spotlight>
       {visible.map((p, n) => {
         const i = parts.findIndex((v) => v.key === p.key);
         const record = p.id ? entries.get(p.id) : undefined;
         const item = index.find((e) => e.id === p.id);
         const ambiguous = p.entry && lookup(p.entry).uncertain;
         return (
-          <div className="hub-line" key={p.key}>
+          <div className="hub-line part-line" key={p.key}>
+            <Art id={p.id} url={p.entry?.poster} name={p.title} />
             <span className="hub-num">{String(n + 1).padStart(2, "0")}</span>
             <div className="hub-grow">
               <small>
@@ -441,6 +472,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
       ) : null}
       {api.data?.map((e) => (
         <div className="hub-line" key={e.key}>
+          <Art name={e.title} url={e.poster} />
           <div className="hub-grow">
             <strong>{e.title}</strong>
             <small>
@@ -467,14 +499,15 @@ function ranges(nums: number[]) {
   }
   return out.join(", ") || "Numbering unavailable";
 }
-function Match({ entry, index, linked, related }: { entry: TrendEntry; index: IndexEntry[]; linked?: IndexEntry; related?: boolean }) {
+export type MatchProps = { entry: TrendEntry; index: IndexEntry[]; linked?: IndexEntry; related?: boolean };
+function Match({ entry, index, linked, related }: MatchProps) {
   const id = useId();
   const [open, toggle] = useState(false);
   const selection = links.use()[entry.key];
   const detail = useQuery({ queryKey: ["item", linked?.id], queryFn: () => getItemFull(linked!.id), enabled: open && !!linked });
   return (
     <details onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>Review match</summary>
+      <summary tabIndex={0}>Review match</summary>
       <small>
         {entry.titles.slice(0, 3).join(" · ")} · {entry.year} · {entry.key}
       </small>
@@ -499,204 +532,6 @@ function Match({ entry, index, linked, related }: { entry: TrendEntry; index: In
   );
 }
 
-function Discover({ index }: { index: IndexEntry[] }) {
-  const id = useId();
-  const ownedLinks = links.use();
-  const votes = reactions.use();
-  const followed = plans.use();
-  const [tag, set] = useState("Isekai");
-  const [page, go] = useState(1);
-  const [enabled, start] = useState(false);
-  const [open, show] = useState<TrendEntry>();
-  const [review, toggle] = useState(false);
-  const [newOnly, fresh] = useState(true);
-  const scores = useSyncExternalStore(subscribeRatings, () => readRatings(id)).ratings;
-  const lookup = useMemo(() => matches(index, ownedLinks), [index, ownedLinks]);
-  const library = useQuery({ ...libraryQuery(id), enabled });
-  const api = useQuery({
-    queryKey: ["hub", "suggestions", tag, page],
-    queryFn: ({ signal }) => catalogue({ page, tag: tag || undefined }, signal),
-    enabled,
-    retry: false,
-    staleTime: 3600000,
-  });
-  const result = useMemo(() => {
-    const rank = taste(library.data ?? [], scores, votes);
-    return (api.data ?? [])
-      .map((e) => ({ e, ...lookup(e), ...rank(e) }))
-      .filter((v) => !v.id && !muted(votes[v.e.key]))
-      .sort((a, b) => b.score - a.score);
-  }, [library.data, api.data, lookup, scores, votes]);
-  const list = result.filter((v) => !!v.uncertain === review && (review || !newOnly || !v.e.related.anilist.length));
-  return (
-    <>
-      <div className="studio-actions">
-        <Link className="chip" to="/">
-          Play now
-        </Link>
-        <button className="chip is-active" onClick={() => start(true)}>
-          Find something new
-        </button>
-      </div>
-      <p>Explore anime from AniList. Argent compares your ratings and history on this device. It excludes library matches, even if unwatched.</p>
-      <div className="studio-actions">
-        {["Isekai", "Reincarnation", "Time Travel", "Magic", "Video Games", ""].map((v) => (
-          <button
-            key={v}
-            className={"chip" + (tag === v ? " is-active" : "")}
-            onClick={() => {
-              set(v);
-              go(1);
-              start(true);
-            }}
-          >
-            {v || "All anime"}
-          </button>
-        ))}
-      </div>
-      {enabled && (
-        <>
-          <div className="studio-actions">
-            <button className="chip" onClick={() => fresh(!newOnly)}>
-              {newOnly ? "Include sequels" : "Hide sequels"}
-            </button>
-            <button className="chip" onClick={() => toggle(!review)}>
-              {review ? "Back to recommendations" : "Check possible matches (" + result.filter((v) => v.uncertain).length + ")"}
-            </button>
-          </div>
-          {api.isError || library.isError ? (
-            <button className="chip" onClick={() => void (api.isError ? api : library).refetch()}>
-              Couldn't load suggestions · Retry
-            </button>
-          ) : api.isPending || library.isPending ? (
-            <p role="status">Comparing catalogue titles with your collection…</p>
-          ) : !list.length ? (
-            <p>No matches on this page. Try another page or theme.</p>
-          ) : (
-            <div className="hub-grid">
-              {list.map(({ e, why, related }) => (
-                <article className="hub-box" key={e.key}>
-                  <button className="hub-cover" onClick={() => show(e)}>
-                    {e.poster && <img loading="lazy" referrerPolicy="no-referrer" src={e.poster} alt="" />}
-                    <strong>{e.title}</strong>
-                  </button>
-                  <small>
-                    {e.year} · {e.medium} · {e.score ?? "—"}/10 community
-                  </small>
-                  <p>{why}</p>
-                  {e.related.titles[0] && <small>Earlier · {e.related.titles[0]}</small>}
-                  {related && (
-                    <Link className="link-button" to={"/details/" + related}>
-                      Related library title
-                    </Link>
-                  )}
-                  <Match entry={e} index={index} related linked={index.find((i) => i.id === related)} />
-                  <div className="studio-actions">
-                    <button className="chip" onClick={() => show(e)}>
-                      Details
-                    </button>
-                    <button className="chip" disabled={!!followed[e.key]} onClick={() => plans.set(id, e.key, { entry: e, date: e.date, state: "Saved" })}>
-                      {followed[e.key]?.state ?? "+ Calendar"}
-                    </button>
-                    <select
-                      className="select select--compact"
-                      aria-label={"Feedback on " + e.title}
-                      value={votes[e.key]?.kind ?? ""}
-                      onChange={(event) => {
-                        const kind = reactKinds.find((k) => event.target.value === k);
-                        if (kind) reactions.set(id, e.key, { kind, title: e.title, at: Date.now(), genres: e.genres });
-                      }}
-                    >
-                      <option value="">Feedback</option>
-                      {reactKinds.map((k) => (
-                        <option key={k}>{k}</option>
-                      ))}
-                    </select>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-          <div className="studio-actions">
-            <button disabled={page === 1} className="chip" onClick={() => go(page - 1)}>
-              Previous
-            </button>{" "}
-            Page {page}
-            <button className="chip" disabled={api.isFetching || !api.data?.length} onClick={() => go(page + 1)}>
-              Next page
-            </button>
-          </div>
-          {open && <ExternalSheet entry={open} onClose={() => show(undefined)} />}
-        </>
-      )}
-    </>
-  );
-}
-function Calendar({ index }: { index: IndexEntry[] }) {
-  const { cards } = useComingUp();
-  const id = useId();
-  const saved = plans.use(),
-    all = families.use(),
-    lookup = matches(index, links.use());
-  const reminders = readReminders(id);
-  const dated = new Map(Object.entries(saved));
-  for (const f of Object.values(all))
-    for (const p of f.parts)
-      if (p.entry && p.date && Date.parse(p.date) > Date.now() - 86400000 && !dated.has(p.key))
-        dated.set(p.key, { entry: p.entry, state: f.name, date: p.date });
-  return (
-    <>
-      <h2>Coming up</h2>
-      {!cards.length && <p>No upcoming episodes found.</p>}
-      {cards.map((c) => (
-        <Link className="hub-line" key={c.key} to={"/details/" + (c.item.SeriesId || c.item.Id)}>
-          <span>{c.when}</span>
-          <strong>{c.item.SeriesName ?? c.item.Name}</strong>
-          <small>
-            {c.what} {reminders[c.item.SeriesId ?? c.item.Id] ? " · Reminder on" : ""}
-          </small>
-        </Link>
-      ))}
-      <h2>Films, franchise releases and requests</h2>
-      {!dated.size && <Link to="/hub/discover">Discover a title to follow</Link>}
-      {[...dated]
-        .sort((a, b) => (a[1].date ?? "9999").localeCompare(b[1].date ?? "9999"))
-        .map(([k, p]) => {
-          const match = lookup(p.entry);
-          return (
-            <div key={k} className="hub-line">
-              <div className="hub-grow">
-                <small>
-                  {p.date ?? p.entry.year ?? "Date pending"} · {p.state}
-                </small>
-                <strong>{p.entry.title}</strong>
-              </div>
-              {match.id ? (
-                <Link className="chip" to={"/play/" + match.id}>
-                  Play
-                </Link>
-              ) : match.uncertain ? (
-                <Match entry={p.entry} index={index} />
-              ) : (
-                <RequestTitle entry={p.entry} />
-              )}
-              {saved[k] && (
-                <button className="chip" onClick={() => plans.remove(id, k)}>
-                  Unfollow
-                </button>
-              )}
-            </div>
-          );
-        })}
-      <h2>Reminders</h2>
-      {Object.entries(reminders).map(([k, v]) => (
-        <Link key={k} className="hub-line" to={"/details/" + k}>
-          {v.name}
-        </Link>
-      ))}
-    </>
-  );
-}
 function Queue() {
   const q = useQueue();
   return (
@@ -714,6 +549,7 @@ function Queue() {
       {q.ids.map((k, i) => (
         <div className="hub-line" key={k}>
           <span>{i + 1}</span>
+          <Art id={k} name={q.list[k].name} />
           <Link className="hub-grow" to={"/details/" + k}>
             {q.list[k].name}
           </Link>

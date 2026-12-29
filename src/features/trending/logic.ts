@@ -19,6 +19,7 @@ export interface TrendEntry {
   /** Every name it goes by (English, romaji, native, synonyms, original), for matching. */
   titles: string[];
   year?: number;
+  date?: string;
   overview?: string;
   poster?: string;
   backdrop?: string;
@@ -47,7 +48,7 @@ export { plainText };
 // ---- AniList ------------------------------------------------------------------------------
 
 export const ANILIST_TRENDING_QUERY = `query($n:Int){Page(perPage:$n){media(type:ANIME,sort:TRENDING_DESC,isAdult:false,format_in:[TV,TV_SHORT,ONA,MOVIE]){
-id idMal format seasonYear startDate{year} episodes averageScore genres description(asHtml:false) siteUrl
+id idMal format seasonYear startDate{year month day} episodes averageScore genres description(asHtml:false) siteUrl
 title{romaji english native} synonyms coverImage{extraLarge large} bannerImage trailer{id site}
 studios(isMain:true){nodes{name}}
 relations{edges{relationType node{id idMal type title{romaji english}}}}}}}`;
@@ -84,6 +85,9 @@ export function parseAniList(json: unknown): TrendEntry[] {
       title,
       titles,
       year: num(m.seasonYear) ?? start,
+      date: isObj(m.startDate) && start && num(m.startDate.month) && num(m.startDate.day)
+        ? [start, String(m.startDate.month).padStart(2, "0"), String(m.startDate.day).padStart(2, "0")].join("-")
+        : undefined,
       overview: plainText(str(m.description)),
       poster: cover,
       backdrop: str(m.bannerImage),
@@ -132,6 +136,7 @@ export function parseTmdb(json: unknown, kind: "movies" | "series", genres: Reco
       title,
       titles: [...new Set([title, original].filter((s): s is string => Boolean(s)))],
       year,
+      date,
       overview: str(r.overview),
       poster: poster ? `${TMDB_IMAGE}/w342${poster}` : undefined,
       backdrop: backdrop ? `${TMDB_IMAGE}/w1280${backdrop}` : undefined,
