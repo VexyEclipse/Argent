@@ -1,12 +1,11 @@
 // "Fix episode titles and pictures" (Refresh metadata): Argent's own episode fixes, for a
 // whole show, a season or an episode at once rather than season by season as they're
-// opened. Titles that are only a file name get their proper title, saved to Jellyfin; every
-// episode gets its provider still, even one done before. It waits for Jellyfin's own
+// opened. Titles based on a file name get their proper title. Only missing stills are filled. It waits for Jellyfin's own
 // refresh to settle first, so that doesn't overwrite them, and runs in the background.
 
 import type { QueryClient } from "@tanstack/react-query";
 import { copyIds } from "@/api/duplicates";
-import { getEpisodes, getItem } from "@/api/jellyfin";
+import { client, getEpisodes, getItem } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
 import { showToast } from "@/components/Toast";
 import { episodeNames } from "@/features/filler/names";
@@ -39,6 +38,7 @@ export function targets(items: BaseItem[]) {
 export const canFixEpisodes = (items: BaseItem[]) => targets(items).size > 0;
 
 export async function fixEpisodes(items: BaseItem[], opts: { userId: string; afterScanOnly: boolean; queryClient: QueryClient }) {
+  const owner = client();
   const shows = targets(items);
   if (!shows.size) return;
   await sleep(opts.afterScanOnly ? SETTLE_MS.scan : SETTLE_MS.other);
@@ -46,16 +46,22 @@ export async function fixEpisodes(items: BaseItem[], opts: { userId: string; aft
   let pictures = 0;
   let stoppedAt: string | null = null;
   for (const [seriesId, t] of shows) {
+    if (owner !== client()) return;
     const all = (await getEpisodes(seriesId).catch(() => ({ Items: [] as BaseItem[] }))).Items;
     const episodes = all.filter(
-      (e) =>
-        e.LocationType !== "Virtual" &&
-        (t.whole || t.seasons.has(e.ParentIndexNumber ?? 0) || copyIds(e).some((id) => t.episodes.has(id))),
+      (e) => e.LocationType !== "Virtual" && (t.whole || t.seasons.has(e.ParentIndexNumber ?? 0) || copyIds(e).some((id) => t.episodes.has(id))),
     );
+    if (owner !== client()) return;
     titles += (await episodeNames(seriesId, true, true).catch(() => new Map())).size;
-    const { saved, complete } = await fetchStills(seriesId, episodes, {
-      onProgress: (n, total) => n % 5 === 0 && n < total && showToast(`Episode pictures for ${t.name}: ${n} of ${total}`),
-    });
+    const { saved, complete } = await fetchStills(
+      seriesId,
+      episodes.filter((e) => !e.ImageTags?.Primary),
+      {
+        stopped: () => owner !== client(),
+        onProgress: (n, total) => n % 5 === 0 && n < total && showToast(`Episode pictures for ${t.name}: ${n} of ${total}`),
+      },
+    );
+    if (owner !== client()) return;
     pictures += saved;
     const series = await getItem(seriesId, ["ProviderIds"]).catch(() => null);
     if (complete) markSeasonsDone(opts.userId, seriesId, episodes, series ? matchKey(series.ProviderIds) || undefined : undefined);

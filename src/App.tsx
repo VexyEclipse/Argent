@@ -1,3 +1,4 @@
+import "@/features/hub/hub.css";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
@@ -10,6 +11,7 @@ import { TogetherRoot } from "@/features/together/TogetherRoot";
 import { useDownloadsRunner } from "@/features/downloads/store";
 
 // Everything past the home page loads on demand.
+const Hub = lazy(() => import("@/features/hub/Hub"));
 const BrowsePage = lazy(() => import("@/features/library/BrowsePage"));
 const CollectionsPage = lazy(() => import("@/features/library/CollectionsPage"));
 const PlaylistsPage = lazy(() => import("@/features/playlists/PlaylistsPage"));
@@ -72,6 +74,7 @@ export function App() {
         />
         <Route element={<Shell />}>
           <Route index element={<HomePage />} />
+          <Route path="hub/:tab?" element={<Hub />} />
           <Route path="movies" element={<BrowsePage kind="Movie" />} />
           <Route path="series" element={<BrowsePage kind="Series" />} />
           <Route path="anime" element={<BrowsePage kind="Anime" />} />

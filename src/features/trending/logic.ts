@@ -19,6 +19,7 @@ export interface TrendEntry {
   /** Every name it goes by (English, romaji, native, synonyms, original), for matching. */
   titles: string[];
   year?: number;
+  date?: string;
   overview?: string;
   poster?: string;
   backdrop?: string;
@@ -47,7 +48,7 @@ export { plainText };
 // ---- AniList ------------------------------------------------------------------------------
 
 export const ANILIST_TRENDING_QUERY = `query($n:Int){Page(perPage:$n){media(type:ANIME,sort:TRENDING_DESC,isAdult:false,format_in:[TV,TV_SHORT,ONA,MOVIE]){
-id idMal format seasonYear startDate{year} episodes averageScore genres description(asHtml:false) siteUrl
+id idMal format seasonYear startDate{year month day} episodes averageScore genres description(asHtml:false) siteUrl
 title{romaji english native} synonyms coverImage{extraLarge large} bannerImage trailer{id site}
 studios(isMain:true){nodes{name}}
 relations{edges{relationType node{id idMal type title{romaji english}}}}}}}`;
@@ -84,6 +85,9 @@ export function parseAniList(json: unknown): TrendEntry[] {
       title,
       titles,
       year: num(m.seasonYear) ?? start,
+      date: isObj(m.startDate) && start && num(m.startDate.month) && num(m.startDate.day)
+        ? [start, String(m.startDate.month).padStart(2, "0"), String(m.startDate.day).padStart(2, "0")].join("-")
+        : undefined,
       overview: plainText(str(m.description)),
       poster: cover,
       backdrop: str(m.bannerImage),
@@ -132,6 +136,7 @@ export function parseTmdb(json: unknown, kind: "movies" | "series", genres: Reco
       title,
       titles: [...new Set([title, original].filter((s): s is string => Boolean(s)))],
       year,
+      date,
       overview: str(r.overview),
       poster: poster ? `${TMDB_IMAGE}/w342${poster}` : undefined,
       backdrop: backdrop ? `${TMDB_IMAGE}/w1280${backdrop}` : undefined,
@@ -218,10 +223,21 @@ const MIN_KEY = 2;
 const typeFor = (entry: TrendEntry) => (entry.format === "movie" ? "Movie" : "Series");
 const near = (a?: number, b?: number) => a === undefined || b === undefined || Math.abs(a - b) <= 1;
 
+export function matchEvidence(entry: TrendEntry, item: IndexEntry) {
+  if (entry.ids.tmdb && entry.ids.tmdb === tmdbOf(item.ids)) return "TMDB ID match";
+  if (entry.ids.anilist && entry.ids.anilist === aniListOf(item.ids)) return "AniList ID match";
+  if (entry.ids.mal && entry.ids.mal === malOf(item.ids)) return "MyAnimeList ID match";
+  return item.year && entry.year ? "Title and year match" : "Title match";
+}
+
 /** The library item a trending title is, if you have it. */
 export function findOwned(entry: TrendEntry, lookup: IndexLookup): string | undefined {
   const type = typeFor(entry);
-  const fits = (e: IndexEntry) => e.type === type;
+  const fits = (e: IndexEntry) =>
+    e.type === type &&
+    (!entry.ids.tmdb || !tmdbOf(e.ids) || tmdbOf(e.ids) === entry.ids.tmdb) &&
+    (!entry.ids.anilist || !aniListOf(e.ids) || aniListOf(e.ids) === entry.ids.anilist) &&
+    (!entry.ids.mal || !malOf(e.ids) || malOf(e.ids) === entry.ids.mal);
 
   // By id: exact, so no other checks.
   if (entry.ids.tmdb) {
@@ -229,27 +245,41 @@ export function findOwned(entry: TrendEntry, lookup: IndexLookup): string | unde
     if (hit) return hit.id;
   }
   if (entry.kind === "anime") {
-    for (const id of [entry.ids.anilist, ...entry.related.anilist]) {
+    for (const id of [entry.ids.anilist]) {
       const hit = id ? lookup.byAniList.get(id) : undefined;
       if (hit && fits(hit)) return hit.id;
     }
-    for (const id of [entry.ids.mal, ...entry.related.mal]) {
+    for (const id of [entry.ids.mal]) {
       const hit = id ? lookup.byMal.get(id) : undefined;
       if (hit && fits(hit)) return hit.id;
     }
   }
 
-  // By name. Films must be from the same year too ("Dune" 1984 and 2021); a show's
-  // later season starts years after the show, so anime series are matched by name alone.
-  const checkYear = entry.kind !== "anime" || entry.format === "movie";
-  const names = entry.kind === "anime" ? [...entry.titles, ...entry.related.titles] : entry.titles;
-  const candidates = (key: string) =>
-    key.length < MIN_KEY ? [] : (lookup.byTitle.get(key) ?? []).filter((e) => fits(e) && (!checkYear || near(e.year, entry.year)));
-  for (const name of names) {
-    const hit = candidates(normaliseTitle(name))[0];
-    if (hit) return hit.id;
+  const hits = new Set<string>();
+  for (const name of entry.titles) {
+    const key = normaliseTitle(name);
+    if (!key) continue;
+    for (const e of lookup.byTitle.get(key) ?? []) {
+      if (fits(e) && near(e.year, entry.year) && [e.name, e.original].some((n) => n && normaliseTitle(n) === key)) hits.add(e.id);
+    }
   }
+  return hits.size === 1 ? [...hits][0] : undefined;
+}
+
+/** Related seasons are navigation hints only, never evidence of ownership. */
+export function findRelated(entry: TrendEntry, lookup: IndexLookup) {
   if (entry.kind !== "anime") return undefined;
+  const fits = (e: IndexEntry) => e.type === typeFor(entry);
+  for (const id of entry.related.anilist) {
+    const e = lookup.byAniList.get(id);
+    if (e && fits(e)) return e.id;
+  }
+  for (const id of entry.related.mal) {
+    const e = lookup.byMal.get(id);
+    if (e && fits(e)) return e.id;
+  }
+  const names = [...entry.titles, ...entry.related.titles];
+  const candidates = (key: string) => (lookup.byTitle.get(key) ?? []).filter(fits);
   for (const name of names) {
     const base = normaliseTitle(baseTitle(name));
     const hit = base ? candidates(base)[0] : undefined;

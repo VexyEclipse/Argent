@@ -37,6 +37,7 @@ export async function buildDiagnostics(): Promise<string> {
 
   lines.push("Argent diagnostics", `Generated ${new Date().toISOString()}`, "");
   add("Argent", APP_VERSION);
+  add("Build", __BUILD_ID__);
   add("Shell", shell());
   add("Interface", document.documentElement.dataset.platform);
   add("User agent", navigator.userAgent);

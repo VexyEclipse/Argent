@@ -41,9 +41,33 @@ function plainName(name: string): string {
 
 // "Intro" and "Outro" are left out on purpose: anime releases use "Intro" for the cold open
 // before the "Opening", and "Outro" for a scene after the "Ending".
-const INTRO = new Set(["op", "opening", "opening credits", "opening theme", "opening song", "opening titles", "main titles", "main title", "title sequence", "theme song", "オープニング"]);
+const INTRO = new Set([
+  "op",
+  "opening",
+  "opening credits",
+  "opening theme",
+  "opening song",
+  "opening titles",
+  "main titles",
+  "main title",
+  "title sequence",
+  "theme song",
+  "オープニング",
+]);
 const RECAP = new Set(["recap", "previously", "previously on", "the story so far", "story so far", "あらすじ"]);
-const PREVIEW = new Set(["preview", "preview start", "pv", "next", "next episode preview", "episode preview", "next episode", "next time", "next time on", "予告", "次回予告"]);
+const PREVIEW = new Set([
+  "preview",
+  "preview start",
+  "pv",
+  "next",
+  "next episode preview",
+  "episode preview",
+  "next episode",
+  "next time",
+  "next time on",
+  "予告",
+  "次回予告",
+]);
 const CREDITS = new Set(["credits", "credits start", "end credits", "closing credits", "ending credits", "staff credits"]);
 /** In an episode these are the ending song; in a film, "Ending" may be the last scene. */
 const EPISODE_ENDING = new Set(["ed", "ending", "ending theme", "ending song", "エンディング"]);
@@ -143,6 +167,7 @@ export interface SeasonSkips {
   /** For the list of skips: the show and season it's for, as when it was saved. */
   show?: string;
   seasonName?: string;
+  seasonNumber?: number;
   seriesId?: string;
   /** How often the skip has been offered. */
   asked?: number;
@@ -156,11 +181,19 @@ export interface SavedSkip {
 /** The seasons with a skip, by show and then season ("Season 2" before "Season 10"). */
 export function savedSkips(map: Record<string, SeasonSkips>): SavedSkip[] {
   const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-  return Object.entries(map)
-    .filter((e): e is [string, SeasonSkips & { range: Range }] => Boolean(e[1]?.range))
-    .map(([key, entry]) => ({ key, entry }))
-    // Skips saved without a show name (resolved when listed) go last.
-    .sort((a, b) => Number(!a.entry.show) - Number(!b.entry.show) || order.compare(a.entry.show ?? "", b.entry.show ?? "") || order.compare(a.entry.seasonName ?? "", b.entry.seasonName ?? "") || a.key.localeCompare(b.key));
+  return (
+    Object.entries(map)
+      .filter((e): e is [string, SeasonSkips & { range: Range }] => Boolean(e[1]?.range))
+      .map(([key, entry]) => ({ key, entry }))
+      // Skips saved without a show name (resolved when listed) go last.
+      .sort(
+        (a, b) =>
+          Number(!a.entry.show) - Number(!b.entry.show) ||
+          order.compare(a.entry.show ?? "", b.entry.show ?? "") ||
+          order.compare(a.entry.seasonName ?? "", b.entry.seasonName ?? "") ||
+          a.key.localeCompare(b.key),
+      )
+  );
 }
 
 /** Learning is per season: its episodes share an opening. */
@@ -272,7 +305,12 @@ export function matchedChapter(entry: SeasonSkips, jump: Jump): string | undefin
 }
 
 /** A season's confirmed skip as an intro in one of its episodes, with its name and whether it asks first (see autoSkipNow). */
-export function learnedSegment(entry: SeasonSkips | undefined, itemId: string, durationSeconds: number, chapters?: BaseItem["Chapters"]): MediaSegment | undefined {
+export function learnedSegment(
+  entry: SeasonSkips | undefined,
+  itemId: string,
+  durationSeconds: number,
+  chapters?: BaseItem["Chapters"],
+): MediaSegment | undefined {
   // A chapter skip takes the chapter wherever it is in this episode, whatever its length.
   const chapter = entry?.range && entry.chapter ? findChapter(chapterSpans(chapters, durationSeconds), entry.chapter) : undefined;
   if (chapter) return segment(entry!, itemId, chapter, `learned-chapter-${chapter.start}-${chapter.end}`);

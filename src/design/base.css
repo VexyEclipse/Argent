@@ -206,3 +206,8 @@ p {
 html[data-motion="reduce"] :is(.skeleton, .fullscreen-loader svg, .vault__pulse) {
   animation: none;
 }
+
+/* Keep pointer focus quiet on text fields while preserving remote navigation. */
+html:not([data-platform="tv"]) :is(input:not([type="range"]), textarea, select, [contenteditable="true"]) {
+  --focus-ring: 0 0 0 1px rgb(192 207 224 / 0.52);
+}

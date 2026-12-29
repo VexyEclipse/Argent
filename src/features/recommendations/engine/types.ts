@@ -35,6 +35,12 @@ export interface EngineItem {
   /** Only populated for history items and person-index hits; may be empty. */
   people: EnginePerson[];
   year?: number;
+  /** ms since epoch */
+  released?: number;
+  /** The film series it belongs to (TheMovieDb's collection id). */
+  collection?: string;
+  /** The film itself: its theatrical and extended cuts share it. */
+  film?: string;
   communityRating?: number;
   criticRating?: number;
   officialRating?: string;
@@ -56,15 +62,30 @@ export interface HistorySignal {
   lastPlayed?: number;
   /** Series only: number of distinct episodes watched. */
   episodes?: number;
-  /** Partially watched and abandoned long ago. */
+  /** Partially watched and abandoned long ago (see input.ts). */
   abandoned?: boolean;
+}
+
+/** How often a pick has been on screen (see impressions.ts). */
+export interface Impression {
+  /** Days it was shown. */
+  count: number;
+  /** ms, last shown */
+  last: number;
+  /** The two above as they were before the last day it was shown. */
+  before?: { count: number; last: number };
+  /** ms, last opened from the row */
+  openedAt?: number;
+  /** ms, last opened on an earlier day than that */
+  openedBefore?: number;
+  /** Until 0.8.43: opened at some point. */
+  clicked?: boolean;
 }
 
 export interface Feedback {
   /** itemId -> ms dismissed ("not interested") */
   dismissed: Record<string, number>;
-  /** itemId -> { shown count, last shown ms, clicked } */
-  impressions: Record<string, { count: number; last: number; clicked?: boolean }>;
+  impressions: Record<string, Impression>;
 }
 
 export interface Weights {
@@ -78,9 +99,9 @@ export interface Weights {
   runtime: number;
   type: number;
   freshness: number;
-  /** Penalty per unclicked impression (decays over a week). */
+  /** Penalty per showing once it has been up a few days (decays over a week). */
   impressionPenalty: number;
-  /** Negative-signal multiplier for dismissed/abandoned features. */
+  /** Penalty for sharing what you keep turning down. */
   negative: number;
   /** MMR diversity trade-off, 0 = pure relevance. */
   diversity: number;
@@ -90,7 +111,7 @@ export interface Weights {
 
 export type Strength = "strong" | "good" | "exploratory";
 
-export type ReasonKind = "similar" | "person" | "genre" | "tag" | "era" | "quality" | "studio" | "new" | "explore";
+export type ReasonKind = "series" | "similar" | "person" | "genre" | "tag" | "era" | "quality" | "studio" | "new" | "explore";
 
 export interface Reason {
   kind: ReasonKind;
@@ -107,10 +128,10 @@ export interface ScoredItem {
   reasons: Reason[];
 }
 
-/** Signals gathered from the server beyond item metadata. */
-export interface ExternalSignals {
+/** What ties a candidate to particular titles and people, beyond its own metadata. */
+export interface Signals {
   /** candidateId -> person ids from the user's top people who appear in it */
   personHits: Map<string, string[]>;
-  /** candidateId -> [{ seedId, rank (0-based), listLength }] from Jellyfin's Similar */
-  similarHits: Map<string, { seedId: string; rank: number; of: number }[]>;
+  /** candidateId -> the watched titles it's like, and how much (0–1) */
+  similarHits: Map<string, { seedId: string; value: number }[]>;
 }

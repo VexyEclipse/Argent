@@ -1,5 +1,7 @@
+import { nextInSeries } from "./collections";
+import { dayOf, fatigue } from "./impressions";
 import { decadeOf, type Profile } from "./profile";
-import type { EngineItem, ExternalSignals, Feedback, Reason, ScoredItem, Strength, Weights } from "./types";
+import type { EngineItem, Feedback, Reason, ScoredItem, Signals, Strength, Weights } from "./types";
 
 const DAY = 86_400_000;
 
@@ -85,24 +87,17 @@ function runtimeScore(item: EngineItem, profile: Profile): number {
   return Math.exp(-Math.abs(item.runtimeMinutes - profile.runtimeMedian) / 55);
 }
 
-function similarScore(item: EngineItem, signals: ExternalSignals, seedWeight: Map<string, number>): { value: number; seedIds: string[] } {
-  const hits = signals.similarHits.get(item.id);
-  if (!hits?.length) return { value: 0, seedIds: [] };
-  let best = 0;
-  let sum = 0;
-  const bySeed: [string, number][] = [];
-  for (const h of hits) {
-    const v = (seedWeight.get(h.seedId) ?? 0) * (1 - (h.rank / Math.max(1, h.of)) * 0.5);
-    sum += v;
-    bySeed.push([h.seedId, v]);
-    best = Math.max(best, v);
-  }
-  // Similar to several watched titles is a pattern, not a coincidence.
-  const seedIds = bySeed.sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  return { value: Math.min(1, best + 0.35 * (sum - best)), seedIds: [...new Set(seedIds)].slice(0, 2) };
+function similarScore(item: EngineItem, signals: Signals, seedWeight: Map<string, number>): { value: number; seedIds: string[] } {
+  const hits = (signals.similarHits.get(item.id) ?? [])
+    .map((h) => ({ id: h.seedId, value: (seedWeight.get(h.seedId) ?? 0) * h.value }))
+    .sort((a, b) => b.value - a.value);
+  // Like several watched titles is a pattern, not a coincidence. Three at most: a big enough
+  // history has something a little like everything.
+  const [a = 0, b = 0, c = 0] = hits.map((h) => h.value);
+  return { value: Math.min(1, a + 0.25 * b + 0.15 * c), seedIds: hits.slice(0, 2).map((h) => h.id) };
 }
 
-function peopleScore(item: EngineItem, profile: Profile, signals: ExternalSignals): { value: number; personId?: string } {
+function peopleScore(item: EngineItem, profile: Profile, signals: Signals): { value: number; personId?: string } {
   const ids = new Set(signals.personHits.get(item.id) ?? []);
   item.people.forEach((p) => ids.add(p.id));
   let best = 0;
@@ -130,11 +125,15 @@ function explain(
   item: EngineItem,
   c: ScoredItem["components"],
   profile: Profile,
-  ctx: { seedIds: string[]; personId?: string; seedNames: Map<string, string> },
+  ctx: { seedIds: string[]; personId?: string; seeds: Map<string, Profile["seeds"][number]> },
 ): Reason[] {
   const out: Reason[] = [];
   const topGenre = [...item.genres].sort((a, b) => (profile.genres.get(b) ?? 0) - (profile.genres.get(a) ?? 0))[0];
-  if (c.similar > 0.2) for (const id of ctx.seedIds) out.push({ kind: "similar", text: `Because you watched ${ctx.seedNames.get(id) ?? "something similar"}` });
+  if (c.similar > 0.2)
+    for (const id of ctx.seedIds) {
+      const seed = ctx.seeds.get(id);
+      if (seed) out.push({ kind: "similar", text: `Because you ${seed.watched ? "watched" : "like"} ${seed.item.name}` });
+    }
   if (ctx.personId && c.people > 0.3) {
     const p = profile.people.get(ctx.personId);
     if (p)
@@ -167,19 +166,19 @@ function explain(
 
 export interface ScoreContext {
   profile: Profile;
-  signals: ExternalSignals;
+  signals: Signals;
   feedback: Feedback;
   weights?: Weights;
   now?: number;
-  seedNames?: Map<string, string>;
 }
 
+/** Ranks what's worth recommending out of the whole library (what you've seen or started tells which film of a series is next). */
 export function scoreCandidates(candidates: EngineItem[], ctx: ScoreContext): ScoredItem[] {
   const weights = ctx.weights ?? DEFAULT_WEIGHTS;
   const now = ctx.now ?? Date.now();
   const { profile, signals, feedback } = ctx;
-  const day = Math.floor(now / DAY);
-  const seedNames = ctx.seedNames ?? new Map(profile.seeds.map((s) => [s.item.id, s.item.name]));
+  const day = dayOf(now);
+  const seeds = new Map(profile.seeds.map((s) => [s.item.id, s]));
   const maxSeed = profile.seeds[0]?.weight ?? 1;
   const seedWeight = new Map(profile.seeds.map((s) => [s.item.id, s.weight / maxSeed]));
   const coldStart = profile.totalWeight <= 0;
@@ -204,7 +203,7 @@ export function scoreCandidates(candidates: EngineItem[], ctx: ScoreContext): Sc
       quality: qualityScore(item, profile),
       runtime: runtimeScore(item, profile),
       type: coldStart ? 0.5 : Math.max(0.2, profile.typeShare[item.type]),
-      freshness: addedDays < 30 ? 1 - addedDays / 30 : 0,
+      freshness: addedDays < 30 ? Math.min(1, 1 - addedDays / 30) : 0,
     };
 
     let score = 0;
@@ -212,25 +211,28 @@ export function scoreCandidates(candidates: EngineItem[], ctx: ScoreContext): Sc
     if (coldStart) score = components.quality * 0.6 + components.freshness * 0.25 + hash01(`${item.id}:${day}`) * 0.15;
 
     // Explicit and implicit negatives.
-    const neg = Math.max(0, ...item.genres.map((g) => profile.negativeGenres.get(g) ?? 0));
+    const neg = Math.max(0, ...item.genres.map((g) => profile.negativeGenres.get(g) ?? 0), ...item.tags.map((t) => profile.negativeTags.get(t) ?? 0));
     score -= neg * weights.negative;
-    const imp = feedback.impressions[item.id];
-    if (imp && !imp.clicked) {
-      const fade = Math.exp(-(now - imp.last) / (7 * DAY));
-      score -= weights.impressionPenalty * Math.min(imp.count, 6) * fade;
-    }
     // Daily rotation: same day = same order; across days, near-ties trade places.
     score += (hash01(`${item.id}:${day}`) - 0.5) * weights.rotation;
 
     const reasons: Reason[] = coldStart
       ? [{ kind: "quality", text: components.freshness > 0.3 ? "Recently added" : "Highly rated in your library" }]
-      : explain(item, components, profile, { seedIds: sim.seedIds, personId: ppl.personId, seedNames });
+      : explain(item, components, profile, { seedIds: sim.seedIds, personId: ppl.personId, seeds });
     scored.push({ item, score, strength: "exploratory", components, reason: reasons[0], reasons });
   }
 
-  scored.sort((a, b) => b.score - a.score);
-  classifyStrength(scored, coldStart);
-  return scored;
+  // Showings count last, against the film that was shown: it stands in for its whole series.
+  const kept = nextInSeries(scored, candidates, feedback)
+    .map((s) => ({ ...s, score: s.score - weights.impressionPenalty * fatigue(feedback.impressions[s.item.id], now) }))
+    .sort((a, b) => b.score - a.score);
+  // Films against films and shows against shows: the row holds some of each (see mix.ts).
+  for (const type of ["Movie", "Series"])
+    classifyStrength(
+      kept.filter((s) => s.item.type === type),
+      coldStart,
+    );
+  return kept;
 }
 
 /** Strong = clearly above the pack *and* backed by a specific signal. */

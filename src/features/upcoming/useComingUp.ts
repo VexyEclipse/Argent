@@ -10,6 +10,7 @@ export interface ComingUpCard {
   key: string;
   item: BaseItem;
   /** The day it airs ("Tomorrow", "Friday", "12 Jan"), or "Announced" when there is no date yet. */
+  date?: string;
   when: string;
   /** Which episode or season. */
   what: string;
@@ -46,8 +47,9 @@ const inLibrary = (item: BaseItem) => (item.LocationType ? item.LocationType !==
  * seasons). One card per show, soonest first. An episode stays until its air date has
  * passed, and drops out as soon as it's in your library.
  */
-export function useComingUp() {
+export function useComingUp(enabled = true, fullCalendar = false) {
   const server = useQuery({
+    enabled,
     queryKey: ["home", "upcoming"],
     queryFn: async () => (await getUpcoming(60)).Items.filter((i) => i.PremiereDate),
     staleTime: 30 * 60_000,
@@ -55,6 +57,7 @@ export function useComingUp() {
 
   // Episodes that aired lately and are already in the library, to drop from the schedule.
   const owned = useQuery({
+    enabled,
     queryKey: ["home", "upcoming-owned"],
     queryFn: async () => {
       const since = new Date(startOfToday() - OWNED_LOOKBACK_DAYS * 86_400_000).toISOString();
@@ -82,10 +85,7 @@ export function useComingUp() {
   // Jellyfin's list starts at yesterday and includes episodes you already have: keep only
   // ones still to come (or airing today) that aren't in the library yet.
   const today = startOfToday();
-  const upcoming = useMemo(
-    () => (server.data ?? []).filter((i) => !inLibrary(i) && dayOf(i.PremiereDate!) >= today),
-    [server.data, today],
-  );
+  const upcoming = useMemo(() => (server.data ?? []).filter((i) => !inLibrary(i) && dayOf(i.PremiereDate!) >= today), [server.data, today]);
 
   const covered = useMemo(() => new Set(upcoming.map((i) => i.SeriesId ?? i.Id)), [upcoming]);
   const extra = useMemo(() => tvmaze.entries.filter((e) => !covered.has(e.seriesId)), [tvmaze.entries, covered]);
@@ -94,7 +94,7 @@ export function useComingUp() {
   const series = useQuery({
     queryKey: ["home", "upcoming-series", ids],
     queryFn: () => getItems({ ids, fields: CARD_FIELDS }).then((r) => r.Items),
-    enabled: ids.length > 0,
+    enabled: enabled && ids.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 10 * 60_000,
   });
@@ -105,11 +105,11 @@ export function useComingUp() {
     const seen = new Set<string>();
     for (const item of upcoming) {
       const key = item.SeriesId ?? item.Id;
-      if (seen.has(key)) continue;
+      if (!fullCalendar && seen.has(key)) continue;
       seen.add(key);
       dated.push({
         at: Date.parse(item.PremiereDate!),
-        card: { key: item.Id, item, when: airDateLabel(item.PremiereDate), what: episodeCode(item), external: false },
+        card: { key: item.Id, item, date: item.PremiereDate, when: airDateLabel(item.PremiereDate), what: episodeCode(item), external: false },
       });
     }
     const byId = new Map((series.data ?? []).map((s) => [s.Id, s]));
@@ -117,12 +117,12 @@ export function useComingUp() {
       const item = byId.get(e.seriesId);
       if (!item || seen.has(e.seriesId)) continue;
       seen.add(e.seriesId);
-      const card = { key: `tvmaze-${e.seriesId}`, item, ...fromTvmaze(e), external: true };
+      const card = { key: `tvmaze-${e.seriesId}`, item, date: e.date, ...fromTvmaze(e), external: true };
       if (e.date) dated.push({ at: Date.parse(e.date), card });
       else undated.push(card);
     }
-    return [...dated.sort((a, b) => a.at - b.at).map((d) => d.card), ...undated].slice(0, MAX_CARDS);
-  }, [upcoming, series.data, extra]);
+    return [...dated.sort((a, b) => a.at - b.at).map((d) => d.card), ...undated].slice(0, fullCalendar ? undefined : MAX_CARDS);
+  }, [upcoming, series.data, extra, fullCalendar]);
 
-  return { cards };
+  return { cards, pending: server.isPending || series.isFetching, failed: server.isError, retry: server.refetch };
 }

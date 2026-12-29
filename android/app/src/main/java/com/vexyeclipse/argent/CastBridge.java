@@ -20,8 +20,10 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -347,6 +349,8 @@ final class CastBridge {
         volatile boolean closed;
         /** appId, sessionId, transportId of the joined receiver app. */
         volatile String[] app;
+        /** What the joined app listens on; empty until its page has loaded. */
+        volatile Set<String> namespaces = new HashSet<>();
         volatile JSONObject volume;
         volatile JSONArray apps = new JSONArray();
 
@@ -470,7 +474,16 @@ final class CastBridge {
                 } catch (JSONException ignored) {
                     // never
                 }
-                if (a != null && a[1].equals(o.optString("sessionId"))) running = true;
+                if (a != null && a[1].equals(o.optString("sessionId"))) {
+                    running = true;
+                    Set<String> names = new HashSet<>();
+                    JSONArray listed = o.optJSONArray("namespaces");
+                    for (int n = 0; listed != null && n < listed.length(); n++) {
+                        JSONObject name = listed.optJSONObject(n);
+                        if (name != null) names.add(name.optString("name"));
+                    }
+                    namespaces = names;
+                }
             }
             apps = summary;
             JSONObject v = status.optJSONObject("volume");
@@ -517,6 +530,7 @@ final class CastBridge {
             String transportId = found.optString("transportId");
             String[] a = app;
             if (a == null || !a[2].equals(transportId)) {
+                namespaces = new HashSet<>();
                 app = new String[] {appId, found.optString("sessionId"), transportId};
                 send(transportId, NS_CONNECTION, "{\"type\":\"CONNECT\",\"userAgent\":\"Argent\"}");
             }
@@ -532,7 +546,27 @@ final class CastBridge {
             return null;
         }
 
-        void sendApp(String namespace, String payload) throws IOException {
+        /**
+         * Waits for the receiver app to listen on namespace. It counts as started before its
+         * page has loaded, and a message sent in between is lost. After 15 s it's sent regardless.
+         */
+        private void listening(String namespace) throws InterruptedException {
+            long until = System.currentTimeMillis() + 15000;
+            while (app != null && !closed && !namespaces.contains(namespace) && System.currentTimeMillis() < until) {
+                Thread.sleep(300);
+                try {
+                    // The answer updates namespaces, by way of onStatus.
+                    request(new JSONObject().put("type", "GET_STATUS"));
+                } catch (InterruptedException e) {
+                    throw e;
+                } catch (Exception ignored) {
+                    // asked again, until time is up
+                }
+            }
+        }
+
+        void sendApp(String namespace, String payload) throws Exception {
+            listening(namespace);
             String[] a = app;
             if (a == null) throw new IOException("Nothing is running on the device");
             send(a[2], namespace, payload);

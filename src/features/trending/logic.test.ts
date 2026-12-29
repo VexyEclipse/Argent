@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IndexEntry } from "@/api/libraryIndex";
 import { baseTitle, editDistance } from "@/api/titles";
-import { buildLookup, findOwned, isBearerToken, parseAniList, parseTmdb, pickTmdbTrailer, plainText, rankList, type TrendEntry } from "./logic";
+import { buildLookup, findOwned, findRelated, isBearerToken, parseAniList, parseTmdb, pickTmdbTrailer, plainText, rankList, type TrendEntry } from "./logic";
 
 const lib = (e: Partial<IndexEntry> & Pick<IndexEntry, "id" | "name">): IndexEntry => ({ type: "Series", ids: {}, anime: false, ...e });
 
@@ -160,9 +160,10 @@ describe("findOwned", () => {
     expect(findOwned(film({ title: "Severance", kind: "series", format: "series", ids: { tmdb: "95396" } }), lookup)).toBe("sev");
   });
 
-  it("finds a new season of a show you have", () => {
-    expect(findOwned(anime({ title: "Jujutsu Kaisen Season 3" }), lookup)).toBe("jjk");
-    expect(findOwned(anime({ title: "Jujutsu Kaisen: The Culling Game Part 1" }), lookup)).toBe("jjk");
+  it("links a new season without claiming to own it", () => {
+    expect(findOwned(anime({ title: "Jujutsu Kaisen Season 3" }), lookup)).toBeUndefined();
+    expect(findRelated(anime({ title: "Jujutsu Kaisen Season 3" }), lookup)).toBe("jjk");
+    expect(findRelated(anime({ title: "Jujutsu Kaisen: The Culling Game Part 1" }), lookup)).toBe("jjk");
   });
 
   it("doesn't mistake a different show or a remake for yours", () => {

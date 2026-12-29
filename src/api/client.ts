@@ -129,7 +129,7 @@ export class JellyfinClient {
     });
 
     if (response.status === 401) {
-      window.dispatchEvent(new CustomEvent("argent:unauthorized"));
+      window.dispatchEvent(new CustomEvent("argent:unauthorized", { detail: { userId: this.userId, serverUrl: this.serverUrl } }));
     }
     if (!response.ok) {
       throw new ApiError(response.status, `${method} ${path} failed: ${response.status} ${response.statusText}`);

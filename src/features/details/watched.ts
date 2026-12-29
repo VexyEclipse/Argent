@@ -24,7 +24,13 @@ const SHOWS_WATCHED = [
   ["rec", "history"],
 ];
 
-export const refreshWatched = (qc: QueryClient) => SHOWS_WATCHED.forEach((queryKey) => qc.invalidateQueries({ queryKey }));
+export const refreshWatched = (qc: QueryClient) =>
+  SHOWS_WATCHED.forEach(async (queryKey) => {
+    // Your history takes a while the first time. Asked for before the change, its answer would
+    // be out of date, and invalidating alone waits for that one instead of asking again.
+    if (queryKey[0] === "rec") await qc.cancelQueries({ queryKey, predicate: (q) => q.state.data === undefined });
+    qc.invalidateQueries({ queryKey });
+  });
 
 /** Runs `work` over the items, a few requests at a time. */
 async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>) {

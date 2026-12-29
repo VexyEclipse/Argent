@@ -23,7 +23,7 @@ const yearOf = (iso?: string) => {
 };
 
 export async function readLibrary(opts: { tags: boolean; ratingOf: (id: string) => number | undefined; signal?: AbortSignal }): Promise<ScanTitle[]> {
-  const fields = ["ProviderIds", "Genres", "DateCreated", ...(opts.tags ? ["Tags"] : [])];
+  const fields = ["ProviderIds", "Genres", "DateCreated", ...(opts.tags ? ["Tags", "Path"] : [])];
   const titlesQuery = { recursive: true, fields, enableImageTypes: ["Primary"], imageTypeLimit: 1, collapseBoxSetItems: false };
   const [shows, movies, episodes] = await Promise.all([
     all({ ...titlesQuery, includeItemTypes: ["Series"] }, opts.signal),
@@ -40,6 +40,12 @@ export async function readLibrary(opts: { tags: boolean; ratingOf: (id: string) 
       id: i.Id,
       type: i.Type === "Series" ? "Series" : "Movie",
       name: i.Name,
+      root: opts.tags
+        ? i.Path?.split(/[\\/]+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .join("/")
+        : undefined,
       year: i.ProductionYear ?? yearOf(i.PremiereDate),
       ids: i.ProviderIds,
       genres: i.Genres,
@@ -59,6 +65,7 @@ export async function readLibrary(opts: { tags: boolean; ratingOf: (id: string) 
       return {
         ...common(s),
         endYear: ended,
+        inventory: sum?.inventory ?? {},
         perSeason: sum?.perSeason ?? {},
         watched: sum?.watched ?? 0,
         last: sum?.last,

@@ -21,13 +21,14 @@ export function filmGroups(index: Pick<IndexEntry, "id" | "type" | "ids" | "minu
   const groups: FilmGroups = new Map();
   for (const same of byId.values()) {
     if (same.length < 2) continue;
-    const alike = same.filter((e) => {
-      const ratio = (e.minutes ?? 0) / (same[0].minutes || 1);
-      return e === same[0] || (ratio > 0.9 && ratio < 1.11);
-    });
-    if (alike.length < 2) continue;
-    const ids = alike.map((e) => e.id);
-    for (const id of ids) groups.set(id, ids);
+    same.sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0) || a.id.localeCompare(b.id));
+    for (let i = 0; i < same.length; ) {
+      const first = same[i++];
+      if (!first.minutes) continue;
+      const ids = [first.id];
+      while (i < same.length && same[i].minutes! / first.minutes < 1.11) ids.push(same[i++].id);
+      if (ids.length > 1) for (const id of ids) groups.set(id, ids);
+    }
   }
   return groups;
 }

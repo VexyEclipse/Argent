@@ -1,3 +1,4 @@
+import { links } from "@/features/hub/state";
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems } from "@/api/jellyfin";
@@ -45,6 +46,7 @@ export function useTopTen(kind: TrendKind | undefined, limit = 10) {
     staleTime: 60 * 60_000,
     retry: (count, e) => !(e instanceof TmdbKeyError) && count < 1,
   });
+  const overrides = links.use();
   const index = useLibraryIndex(enabled);
   const lookup = index.data ? lookupFor(index.data) : null;
   // Without the index (it failed), nothing counts as yours rather than nothing showing.
@@ -52,9 +54,13 @@ export function useTopTen(kind: TrendKind | undefined, limit = 10) {
 
   const ranked = useMemo(() => {
     if (!entries.data || !indexDone) return null;
-    const owned = lookup ? ownedIn(entries.data, lookup) : new Map<string, undefined>();
+    const owned = new Map(lookup ? ownedIn(entries.data, lookup) : []);
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === "absent") owned.delete(key);
+      else if (index.data?.some((i) => i.id === value)) owned.set(key, value);
+    }
     return rankList(entries.data, owned, { includeNotOwned: prefs.notOwned, limit });
-  }, [entries.data, indexDone, lookup, prefs.notOwned, limit]);
+  }, [entries.data, indexDone, lookup, prefs.notOwned, limit, overrides, index.data]);
 
   const ids = useMemo(() => (ranked ?? []).flatMap((r) => (r.ownedId ? [r.ownedId] : [])), [ranked]);
   const items = useQuery({

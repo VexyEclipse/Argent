@@ -4,6 +4,7 @@
 // they were made, in which case the newest does.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { accountStorage, registerSave, queueSave } from "./pending";
 import { useAuth } from "@/auth/AuthProvider";
 import { client } from "./jellyfin";
 
@@ -15,12 +16,24 @@ interface DisplayPreferences {
   [k: string]: unknown;
 }
 
+// Different fields in the same preference document often mount together.
+// Reuse in-flight reads only. A writer must always get a fresh document.
+const reads = new WeakMap<ReturnType<typeof client>, Map<string, Promise<DisplayPreferences>>>();
+function readDocument(c: ReturnType<typeof client>, path: string, query: { userId: string; client: string }, push: boolean) {
+  if (push) return c.request<DisplayPreferences>(path, { query });
+  const map = reads.get(c) ?? new Map<string, Promise<DisplayPreferences>>();
+  reads.set(c, map);
+  const key = path + "/" + query.userId;
+  const result = map.get(key) ?? c.request<DisplayPreferences>(path, { query }).finally(() => map.delete(key));
+  map.set(key, result);
+  return result;
+}
 export interface SyncedMap<T> {
   read(userId: string): Record<string, T>;
   set(userId: string, key: string, value: T): void;
   remove(userId: string, key: string): void;
   /** The signed-in user's map, re-rendering when it changes. */
-  use(): Record<string, T>;
+  use(enabled?: boolean): Record<string, T>;
 }
 
 export function createSyncedMap<T>(opts: {
@@ -31,7 +44,7 @@ export function createSyncedMap<T>(opts: {
   /** When a value was set. For a map whose keys stay the same, so another device's newer change is taken. */
   stamp?: (value: T) => number;
 }): SyncedMap<T> {
-  const key = (userId: string) => `${opts.storageKey}.${userId}`;
+  const key = (userId: string) => accountStorage(opts.storageKey, userId);
   const path = `/DisplayPreferences/${opts.prefsId}`;
   const listeners = new Set<() => void>();
   const subscribe = (fn: () => void) => {
@@ -43,7 +56,7 @@ export function createSyncedMap<T>(opts: {
   const emit = () => listeners.forEach((fn) => fn());
   // useSyncExternalStore needs the same object back until something changes.
   let cache: { userId: string; raw: string | null; value: Record<string, T> } = { userId: "", raw: null, value: {} };
-  let syncTimer = 0;
+
   const pulled = new Set<string>();
 
   function read(userId: string): Record<string, T> {
@@ -65,65 +78,90 @@ export function createSyncedMap<T>(opts: {
     return value;
   }
 
-  function write(userId: string, value: Record<string, T>, sync = true) {
-    const keys = Object.keys(value);
-    if (opts.max) for (const k of keys.slice(0, Math.max(0, keys.length - opts.max))) delete value[k];
+  const meta = opts.field + ".revisions";
+  const name = opts.prefsId + "/" + opts.field;
+  type Clock = Record<string, number>;
+  function clock(id: string): Clock {
     try {
-      localStorage.setItem(key(userId), JSON.stringify(value));
+      return JSON.parse(localStorage.getItem(key(id) + ".clock") || "{}") || {};
     } catch {
-      /* ignore */
+      return {};
+    }
+  }
+  function save(id: string, value: Record<string, T>, times: Clock) {
+    const keys = Object.keys(value);
+    if (opts.max) {
+      keys.sort((a, b) => Math.abs(times[a] || 0) - Math.abs(times[b] || 0));
+      for (const k of keys.slice(0, Math.max(0, keys.length - opts.max))) {
+        delete value[k];
+        times[k] = -Date.now();
+      }
+    }
+    try {
+      localStorage.setItem(key(id), JSON.stringify(value));
+      localStorage.setItem(key(id) + ".clock", JSON.stringify(times));
+    } catch {
+      return;
     }
     emit();
-    if (!sync) return;
-    window.clearTimeout(syncTimer);
-    syncTimer = window.setTimeout(async () => {
-      try {
-        const c = client();
-        const query = { userId, client: PREFS_CLIENT };
-        const current = await c.request<DisplayPreferences>(path, { query });
-        const body = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), [opts.field]: JSON.stringify(read(userId)) } };
-        await c.request<void>(path, { method: "POST", query, body });
-      } catch {
-        /* offline or older server: local copy still works */
-      }
-    }, 1500);
   }
-
-  async function pull(userId: string) {
-    if (pulled.has(userId)) return;
-    pulled.add(userId);
-    try {
-      const prefs = await client().request<DisplayPreferences>(path, { query: { userId, client: PREFS_CLIENT } });
-      const remote = JSON.parse(prefs?.CustomPrefs?.[opts.field] || "{}") as Record<string, T>;
-      const local = read(userId);
-      const merged = { ...remote, ...local };
-      let newer = false;
-      if (opts.stamp)
-        for (const k of Object.keys(remote))
-          if (k in local && opts.stamp(remote[k]) > opts.stamp(local[k])) {
-            merged[k] = remote[k];
-            newer = true;
-          }
-      if (newer || Object.keys(merged).length !== Object.keys(local).length) write(userId, merged, false);
-    } catch {
-      pulled.delete(userId);
+  function edit(id: string, k: string, value?: T) {
+    const next = { ...read(id) };
+    const times = clock(id);
+    const stamp = Math.max(Date.now(), Math.abs(times[k] || 0) + 1);
+    if (value === undefined) {
+      delete next[k];
+      times[k] = -stamp;
+    } else {
+      next[k] = value;
+      times[k] = stamp;
     }
+    save(id, next, times);
+    queueSave(name, id);
   }
-
+  async function reconcile(id: string, c: ReturnType<typeof client>, push: boolean) {
+    const query = { userId: id, client: PREFS_CLIENT };
+    const current = await readDocument(c, path, query, push);
+    if (c !== client()) throw new Error("Profile changed");
+    const prefs = current?.CustomPrefs ?? {};
+    const remote: Record<string, T> = JSON.parse(prefs[opts.field] || "{}");
+    const stamps: Clock = JSON.parse(prefs[meta] || "{}");
+    const next = { ...read(id) };
+    const times = clock(id);
+    for (const k of new Set([...Object.keys(remote), ...Object.keys(stamps)])) {
+      const a = times[k] || (Object.hasOwn(next, k) ? opts.stamp?.(next[k]) || 1 : 0);
+      const b = stamps[k] || (Object.hasOwn(remote, k) ? opts.stamp?.(remote[k]) || 1 : 0);
+      if (Math.abs(b) > Math.abs(a) || (b < 0 && b === -a)) {
+        if (b < 0) delete next[k];
+        else if (Object.hasOwn(remote, k)) next[k] = remote[k];
+        times[k] = b;
+      }
+    }
+    save(id, next, times);
+    if (push)
+      await c.request<void>(path, {
+        method: "POST",
+        query,
+        body: { ...current, CustomPrefs: { ...prefs, [opts.field]: JSON.stringify(next), [meta]: JSON.stringify(times) } },
+      });
+  }
+  registerSave(name, (id, c) => reconcile(id, c, true));
+  function pull(id: string) {
+    const token = key(id);
+    if (pulled.has(token)) return;
+    pulled.add(token);
+    reconcile(id, client(), false).catch(() => pulled.delete(token));
+  }
   return {
     read,
-    set: (userId, k, value) => write(userId, { ...read(userId), [k]: value }),
-    remove: (userId, k) => {
-      const next = { ...read(userId) };
-      delete next[k];
-      write(userId, next);
-    },
-    use() {
+    set: edit,
+    remove: (id, k) => edit(id, k),
+    use(enabled = true) {
       const { user } = useAuth();
       const userId = user?.Id ?? "";
       useEffect(() => {
-        if (userId) pull(userId);
-      }, [userId]);
+        if (enabled && userId) pull(userId);
+      }, [enabled, userId]);
       return useSyncExternalStore(subscribe, () => read(userId));
     },
   };

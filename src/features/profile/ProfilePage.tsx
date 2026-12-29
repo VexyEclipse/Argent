@@ -271,8 +271,8 @@ function LibrarySection() {
       desc="For administrators. Changes are saved in Jellyfin, so every app and every user sees them."
     >
       <Toggle
-        label="Use episode stills"
-        hint="As you open a season, each episode's picture is replaced, once, with its still from TheMovieDb instead of a frame grabbed from the video. If the library saves artwork into media folders, this replaces the -thumb.jpg beside each video."
+        label="Fill missing episode artwork"
+        hint="Fetch stills for episodes without an image when you open a season. Existing images are preserved."
         checked={stills}
         onChange={setStillsPref}
       />
@@ -794,7 +794,7 @@ export default function ProfilePage() {
       <footer className="profile__about">
         <JellyfinMark size={22} />
         <span>
-          Argent {APP_VERSION} · {server.data?.ServerName ?? account?.serverName} · Server {server.data?.Version ?? ""}
+          Argent {APP_VERSION} · {__BUILD_ID__} · {server.data?.ServerName ?? account?.serverName} · Server {server.data?.Version ?? ""}
         </span>
       </footer>
     </div>

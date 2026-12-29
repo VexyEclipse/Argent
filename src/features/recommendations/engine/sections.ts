@@ -1,7 +1,9 @@
+import { dayOf, endOfDay } from "./impressions";
+import { filmShare, mixTypes } from "./mix";
 import { buildProfile, libraryStats, topPeople, type Profile } from "./profile";
-import { diversify } from "./rerank";
 import { DEFAULT_WEIGHTS, hash01, isEligible, scoreCandidates } from "./score";
-import type { EngineItem, ExternalSignals, Feedback, HistorySignal, ScoredItem, Weights } from "./types";
+import { similarityIndex, type SimilarityIndex } from "./similarity";
+import type { EngineItem, Feedback, HistorySignal, ScoredItem, Signals, Weights } from "./types";
 
 const DAY = 86_400_000;
 
@@ -24,8 +26,10 @@ export interface RecommendationResult {
 export interface EngineInput {
   library: EngineItem[];
   history: HistorySignal[];
-  signals: ExternalSignals;
+  personHits: Signals["personHits"];
   feedback: Feedback;
+  /** Of `library`. Worth keeping between calls: it only changes when the library does. */
+  similarity?: SimilarityIndex;
   weights?: Weights;
   now?: number;
   limits?: { recommended?: number; discover?: number; section?: number; sections?: number };
@@ -36,7 +40,7 @@ export interface EngineInput {
  * while and rate well, with a daily seeded shuffle so it changes every day.
  */
 function discover(scored: ScoredItem[], exclude: Set<string>, count: number, now: number): ScoredItem[] {
-  const day = Math.floor(now / DAY);
+  const day = dayOf(now);
   const ranked = scored
     .filter((s) => !exclude.has(s.item.id))
     .map((s) => {
@@ -68,19 +72,44 @@ function spreadReasons(list: ScoredItem[], maxRepeats = 2): ScoredItem[] {
   });
 }
 
+/** The watched titles each candidate is like. */
+function similarTo(seeds: Profile["seeds"], index: SimilarityIndex): Signals["similarHits"] {
+  const hits: Signals["similarHits"] = new Map();
+  for (const { item } of seeds)
+    for (const { id, value } of index.near(item)) {
+      const list = hits.get(id);
+      if (list) list.push({ seedId: item.id, value });
+      else hits.set(id, [{ seedId: item.id, value }]);
+    }
+  return hits;
+}
+
 export function recommend(input: EngineInput): RecommendationResult {
-  const now = input.now ?? Date.now();
+  // The same answer all day, whatever the hour: a row shouldn't move while you use it.
+  const now = endOfDay(input.now ?? Date.now());
   const weights = input.weights ?? DEFAULT_WEIGHTS;
   const limits = { recommended: 20, discover: 18, section: 16, sections: 3, ...input.limits };
 
+  // What you turned down today leaves the rows and the rest closes up. It keeps its place
+  // until then, and only tomorrow says something about your taste, so nothing else moves.
   const stats = libraryStats(input.library);
-  const dismissedItems = input.library.filter((i) => input.feedback.dismissed[i.id]);
-  const profile = buildProfile(input.history, stats, input.feedback, now, dismissedItems);
-  const scored = scoreCandidates(input.library, { profile, signals: input.signals, feedback: input.feedback, weights, now });
+  const today = dayOf(now);
+  const earlier = Object.entries(input.feedback.dismissed).filter(([, at]) => dayOf(at) < today);
+  const feedback: Feedback = { ...input.feedback, dismissed: Object.fromEntries(earlier) };
+  const gone = new Set(Object.keys(input.feedback.dismissed).filter((id) => !feedback.dismissed[id]));
+  const left = (list: ScoredItem[]) => list.filter((s) => !gone.has(s.item.id));
+
+  const dismissedItems = input.library.filter((i) => feedback.dismissed[i.id]);
+  const profile = buildProfile(input.history, stats, feedback, now, dismissedItems);
+  const signals = { personHits: input.personHits, similarHits: similarTo(profile.seeds.slice(0, 40), input.similarity ?? similarityIndex(input.library)) };
+  const scored = scoreCandidates(input.library, { profile, signals, feedback, weights, now });
   const personalised = profile.totalWeight > 0 && profile.historySize >= 2;
 
-  const recommended = spreadReasons(diversify(scored, limits.recommended, weights.diversity));
-  const used = new Set(recommended.map((s) => s.item.id));
+  const spare = scored.length - left(scored).length;
+  const mixed = spreadReasons(mixTypes(scored, limits.recommended, filmShare(profile, input.library), weights.diversity, spare));
+  const recommended = left(mixed).slice(0, limits.recommended);
+  // Not the ones that moved up to fill a gap: the rows below would make way for them.
+  const used = new Set(mixed.slice(0, limits.recommended).map((s) => s.item.id));
   // Titles already on screen; each section leads with titles nobody has shown yet.
   const shown = new Set(used);
   const take = (pool: ScoredItem[], minFresh: number): ScoredItem[] | null => {
@@ -94,10 +123,16 @@ export function recommend(input: EngineInput): RecommendationResult {
   const sections: PersonalSection[] = [];
   if (personalised) {
     // "Because you watched": strongest recent seeds with enough similar titles.
-    for (const seed of profile.seeds.slice(0, 6)) {
+    for (const seed of profile.seeds.filter((s) => s.watched).slice(0, 6)) {
       if (sections.filter((s) => s.id.startsWith("seed:")).length >= 2) break;
+      // The row is about this title, so likeness to it leads and your taste in general settles the rest.
+      const like = (s: ScoredItem) => signals.similarHits.get(s.item.id)?.find((h) => h.seedId === seed.item.id)?.value ?? 0;
       const items = take(
-        scored.filter((s) => input.signals.similarHits.get(s.item.id)?.some((h) => h.seedId === seed.item.id)),
+        scored
+          .filter((s) => like(s) > 0)
+          .map((s) => ({ s, by: 0.6 * like(s) + 0.4 * s.score }))
+          .sort((a, b) => b.by - a.by)
+          .map(({ s }) => s),
         4,
       );
       if (items) sections.push({ id: `seed:${seed.item.id}`, eyebrow: "Because you watched", title: seed.item.name, items });
@@ -107,7 +142,7 @@ export function recommend(input: EngineInput): RecommendationResult {
     for (const person of topPeople(profile).sort((a, b) => b.affinity * b.titles - a.affinity * a.titles)) {
       if (person.titles < 2) continue;
       const items = take(
-        scored.filter((s) => input.signals.personHits.get(s.item.id)?.includes(person.id)),
+        scored.filter((s) => input.personHits.get(s.item.id)?.includes(person.id)),
         3,
       );
       if (items) {
@@ -156,8 +191,8 @@ export function recommend(input: EngineInput): RecommendationResult {
   return {
     profile,
     recommended,
-    discover: discover(scored, discoverExclude, limits.discover, now),
-    sections: ranked,
+    discover: left(discover(scored, discoverExclude, limits.discover, now)).filter((s) => !recommended.some((r) => r.item.id === s.item.id)),
+    sections: ranked.map((s) => ({ ...s, items: left(s.items) })).filter((s) => s.items.length),
     personalised,
   };
 }

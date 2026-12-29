@@ -6,8 +6,18 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/States";
 import { usePageTitle } from "@/platform/pageTitle";
-import { formatBytes, groupDownloads, percentOf, type DownloadRecord } from "./logic";
-import { downloadsSupported, fileUrl, pauseDownload, removeDownload, retryDownload, storageEstimate, useDownloads } from "./store";
+import { qualityOf, formatBytes, groupDownloads, percentOf, type DownloadRecord } from "./logic";
+import {
+  repairSubtitles,
+  resolveCheckpoint,
+  downloadsSupported,
+  fileUrl,
+  pauseDownload,
+  removeDownload,
+  retryDownload,
+  storageEstimate,
+  useDownloads,
+} from "./store";
 import "./downloads.css";
 
 /** Artwork from the device (it was saved with the download), so it shows offline too. */
@@ -26,7 +36,15 @@ function LocalImage({ file, className }: { file?: string; className?: string }) 
 function status(r: DownloadRecord): string {
   switch (r.state) {
     case "done":
-      return formatBytes(r.bytes);
+      return [
+        formatBytes(r.bytes),
+        qualityOf(r.quality).label,
+        r.requestedQuality === "original" && r.quality !== "original" && "converted from original",
+        r.item.MediaSources?.[0]?.MediaStreams.find((s) => s.Type === "Audio")?.Language,
+        r.files.subtitles.length ? "Subtitles: " + r.files.subtitles.map((s) => s.language || s.label).join(", ") : "No subtitles",
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "downloading":
       return r.bytes ? `${percentOf(r)}% · ${formatBytes(r.bytes)} of ~${formatBytes(r.total)}` : "Preparing…";
     case "queued":
@@ -41,6 +59,8 @@ function status(r: DownloadRecord): string {
 function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
   const navigate = useNavigate();
   const episode = r.item.Type === "Episode";
+  const [repairing, setRepairing] = useState(false);
+  const [repairError, report] = useState("");
   const progress = r.item.RunTimeTicks ? (r.position / r.item.RunTimeTicks) * 100 : 0;
   const play = () => navigate(`/play/${r.id}?offline=1`);
   return (
@@ -67,6 +87,39 @@ function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
         <span className={`dl-row__status ${r.state === "failed" ? "is-error" : ""}`}>
           {[status(r), r.state === "done" && formatRuntime(r.item.RunTimeTicks), r.dirty && !offline && "Syncing progress"].filter(Boolean).join("  ·  ")}
         </span>
+        {r.missingSubs?.length ? (
+          <div>
+            Missing subtitles: {r.missingSubs.join(", ")}{" "}
+            {!offline && r.state === "done" && !!r.missingTracks?.length && (
+              <button
+                disabled={repairing}
+                onClick={async () => {
+                  report("");
+                  setRepairing(true);
+                  try {
+                    await repairSubtitles(r.id);
+                  } catch (e) {
+                    report(e instanceof Error ? e.message : "Repair failed");
+                  } finally {
+                    setRepairing(false);
+                  }
+                }}
+              >
+                {repairing ? "Repairing…" : "Repair subtitles"}
+              </button>
+            )}{" "}
+            {repairError && <span role="alert">{repairError}</span>}
+          </div>
+        ) : null}
+        {r.conflict && (
+          <div>
+            Choose a resume point
+            <button onClick={() => resolveCheckpoint(r.id, true)}>This device · {formatRuntime(r.position) || "Start"}</button>
+            <button onClick={() => resolveCheckpoint(r.id, false)}>
+              Server · {r.conflict.played ? "Watched" : formatRuntime(r.conflict.position) || "Start"}
+            </button>
+          </div>
+        )}
         {(r.state === "downloading" || r.state === "paused") && r.bytes > 0 && (
           <span className="dl-row__bar">
             <span style={{ width: `${percentOf(r)}%` }} />
@@ -76,9 +129,23 @@ function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
       <div className="dl-row__actions">
         {r.state === "downloading" && <Button variant="icon" size="sm" icon="pause" onClick={() => pauseDownload(r.id)} aria-label="Pause" title="Pause" />}
         {(r.state === "failed" || r.state === "paused") && !offline && (
-          <Button variant="icon" size="sm" icon="refresh" onClick={() => retryDownload(r.id)} aria-label={r.state === "paused" ? "Resume" : "Try again"} title={r.state === "paused" ? "Resume" : "Try again"} />
+          <Button
+            variant="icon"
+            size="sm"
+            icon="refresh"
+            onClick={() => retryDownload(r.id)}
+            aria-label={r.state === "paused" ? "Resume" : "Try again"}
+            title={r.state === "paused" ? "Resume" : "Try again"}
+          />
         )}
-        <Button variant="icon" size="sm" icon={r.state === "done" ? "trash" : "close"} onClick={() => removeDownload(r.id)} aria-label={r.state === "done" ? "Delete download" : "Cancel"} title={r.state === "done" ? "Delete" : "Cancel"} />
+        <Button
+          variant="icon"
+          size="sm"
+          icon={r.state === "done" ? "trash" : "close"}
+          onClick={() => removeDownload(r.id)}
+          aria-label={r.state === "done" ? "Delete download" : "Cancel"}
+          title={r.state === "done" ? "Delete" : "Cancel"}
+        />
       </div>
     </li>
   );

@@ -195,9 +195,21 @@ export function useSkipLearning(opts: { item: BaseItem; segments: readonly Media
     const range = offered ? chapter : ask && intro ? matchedRange(entry, jump) : undefined;
     seasons.set(userId, key, range ? { ...entry, asked: (entry.asked ?? 0) + 1 } : entry);
     const what = offered ? `chapter "${offered}"` : range && rangeLabel(range);
-    logEvent("skips", `Jump ${rangeLabel({ start: jump.from, end: jump.to })}${chapter ? ` over chapter "${chapter.name}"` : ""} in ${item.Id}${what ? `; offering ${what} for ${key}` : ""}`);
+    logEvent(
+      "skips",
+      `Jump ${rangeLabel({ start: jump.from, end: jump.to })}${chapter ? ` over chapter "${chapter.name}"` : ""} in ${item.Id}${what ? `; offering ${what} for ${key}` : ""}`,
+    );
     if (range)
-      setEditor({ mode: "offer", key, range: { start: range.start, end: range.end }, chapter: offered, name: offered && cleanSkipName(offered), chapters: spans, auto: false, season: seasonLabel(item) });
+      setEditor({
+        mode: "offer",
+        key,
+        range: { start: range.start, end: range.end },
+        chapter: offered,
+        name: offered && cleanSkipName(offered),
+        chapters: spans,
+        auto: false,
+        season: seasonLabel(item),
+      });
   }, [userId]);
 
   const finishCorrection = useCallback(() => {
@@ -297,7 +309,10 @@ export function useSkipLearning(opts: { item: BaseItem; segments: readonly Media
       if (segment.Source !== "learned" || !userId || !key) return;
       const chapter = seasons.read(userId)[key]?.chapter;
       if (!chapter) correction.current = { at: Date.now(), range: { start: segment.StartTicks / TICKS_PER_SECOND, end: segment.EndTicks / TICKS_PER_SECOND } };
-      showToast(chapter ? `Skipped the chapter "${chapter}". Argent learned this from your skips` : "Skipped. Argent learned this from your skips", { label: "Adjust", run: adjust });
+      showToast(chapter ? `Skipped the chapter "${chapter}". Argent learned this from your skips` : "Skipped. Argent learned this from your skips", {
+        label: "Adjust",
+        run: adjust,
+      });
     },
     [userId, adjust],
   );
@@ -311,9 +326,20 @@ export function useSkipLearning(opts: { item: BaseItem; segments: readonly Media
       const mode = editor?.mode;
       const ref = duration > 0 ? Math.round(duration) : undefined;
       // The show and season go with it, for the list of skips.
-      const place = { show: item.SeriesName, seasonName: seasonLabel(item), seriesId: item.SeriesId };
-      seasons.set(userId, key, { ...(seasons.read(userId)[key] ?? { jumps: [] }), range, chapter: chapter || undefined, name: name || undefined, auto: auto || undefined, ref, ...place });
-      logEvent("skips", `${mode === "offer" ? "Learned" : mode === "create" ? "Set" : "Adjusted"} ${skipLabelFor({ range, chapter })}${auto ? " (automatic)" : ""} for ${key}`);
+      const place = { show: item.SeriesName, seasonName: seasonLabel(item), seasonNumber: item.ParentIndexNumber, seriesId: item.SeriesId };
+      seasons.set(userId, key, {
+        ...(seasons.read(userId)[key] ?? { jumps: [] }),
+        range,
+        chapter: chapter || undefined,
+        name: name || undefined,
+        auto: auto || undefined,
+        ref,
+        ...place,
+      });
+      logEvent(
+        "skips",
+        `${mode === "offer" ? "Learned" : mode === "create" ? "Set" : "Adjusted"} ${skipLabelFor({ range, chapter })}${auto ? " (automatic)" : ""} for ${key}`,
+      );
       setEditor(null);
       const what = chapter ? `the chapter "${chapter}"` : `${formatSkipTime(range.start)}–${formatSkipTime(range.end)}`;
       showToast(`Saved for every episode of ${seasonLabel(latest.current.item)}: ${auto ? "skips" : "asks to skip"} ${what}`);
@@ -331,5 +357,23 @@ export function useSkipLearning(opts: { item: BaseItem; segments: readonly Media
 
   const close = useCallback(() => setEditor(null), []);
 
-  return useMemo(() => ({ observe, skipped, editor, adjust, toggleEditor, save, forget, close }), [observe, skipped, editor, adjust, toggleEditor, save, forget, close]);
+  return useMemo(
+    () => ({ observe, skipped, editor, adjust, toggleEditor, save, forget, close }),
+    [observe, skipped, editor, adjust, toggleEditor, save, forget, close],
+  );
+}
+
+export function relinkSkips(id: string, from: string, to: string, targets: BaseItem[] = []) {
+  const data = seasons.read(id);
+  for (const [key, v] of Object.entries(data))
+    if (v.seriesId === from) {
+      const n = v.seasonNumber ?? (key.startsWith(from + ":") ? Number(key.slice(from.length + 1)) : undefined);
+      const matches = targets.filter((t) => (n != null ? t.IndexNumber === n : v.seasonName && t.Name === v.seasonName));
+      const next = matches.length === 1 ? matches[0].Id : key.startsWith(from + ":") ? to + key.slice(from.length) : undefined;
+      if (!next) continue;
+      if (next === key || !data[next]) {
+        seasons.set(id, next, { ...v, seriesId: to });
+        if (next !== key) seasons.remove(id, key);
+      }
+    }
 }

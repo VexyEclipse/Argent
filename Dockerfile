@@ -15,6 +15,7 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
 # Source maps are half the size of dist/ and aren't needed to run it.
+ARG ARGENT_REVISION
 RUN npm run build && find dist -name '*.map' -delete
 
 # nginx running as an ordinary user, on port 8080.

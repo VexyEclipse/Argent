@@ -192,7 +192,10 @@ function MetadataForm({ item: loaded, ratings }: { item: Full; ratings: string[]
     setError(null);
     try {
       await updateItemMetadata(item.Id, changes);
-      await qc.invalidateQueries();
+      // "More Like This" fetches the whole library again, so it can follow in its own time.
+      const page = qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "similar" });
+      void qc.invalidateQueries({ queryKey: ["similar"] });
+      await page;
       showToast("Metadata saved");
       closeDialog();
     } catch (e) {

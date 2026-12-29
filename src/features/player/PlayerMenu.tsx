@@ -34,14 +34,15 @@ interface Props<T> {
   onChange: (value: T) => void;
   onClose: () => void;
   footer?: ReactNode;
+  className?: string;
 }
 
-export function PlayerMenu<T extends string | number>({ title, options, value, onChange, onClose, footer }: Props<T>) {
+export function PlayerMenu<T extends string | number>({ title, options, value, onChange, onClose, footer, className = "" }: Props<T>) {
   const ref = useRef<HTMLDivElement>(null);
   useMenuPanel(ref, onClose);
 
   return (
-    <div className="pmenu" ref={ref} role="dialog" aria-label={title} data-nav-trap>
+    <div className={`pmenu ${className}`} ref={ref} role="dialog" aria-label={title} data-nav-trap>
       <div className="pmenu__title">{title}</div>
       <div className="pmenu__list" role="radiogroup" aria-label={title}>
         {options.map((o) => (

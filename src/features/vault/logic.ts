@@ -1,6 +1,8 @@
 // Pure Vault rules: what a library check adds or changes, how two devices' copies merge,
 // who a title is hidden from, filtering, and export. No DOM, no network.
 
+import { normaliseTitle } from "@/api/titles";
+import { readInventory, unionInventory, gaps, type Inventory } from "./inventory";
 export type VaultType = "Series" | "Movie";
 
 export interface VaultLast {
@@ -12,6 +14,8 @@ export interface VaultLast {
 }
 
 export interface VaultEntry {
+  previousIds?: string[];
+  prior?: Inventory;
   /** The title's current (or last known) Jellyfin item id. */
   id: string;
   type: VaultType;
@@ -36,6 +40,8 @@ export interface VaultEntry {
   /** The most episodes it has ever had, to spot a show that lost some. */
   most?: number;
   /** Episodes per season now, and the most each season has had ("1" → 12; left out while the same). */
+  inventory?: Inventory;
+  root?: string;
   perSeason?: Record<string, number>;
   peak?: Record<string, number>;
   /** Episodes you've watched. */
@@ -86,6 +92,8 @@ export interface ScanTitle {
   tags?: string[];
   /** ms: when Jellyfin added it, so a first check already knows what's recent. */
   created?: number;
+  inventory?: Inventory;
+  root?: string;
   perSeason?: Record<string, number>;
   watched?: number;
   last?: VaultLast;
@@ -93,6 +101,7 @@ export interface ScanTitle {
   progress?: number;
   played?: boolean;
   rating?: number;
+  ratingRemoved?: boolean;
 }
 
 export const emptyVault = (): VaultState => ({ entries: {}, removed: {} });
@@ -146,6 +155,7 @@ export interface EpisodeLite {
 }
 
 export interface ShowSummary {
+  inventory: Inventory;
   perSeason: Record<string, number>;
   watched: number;
   last?: VaultLast;
@@ -165,7 +175,8 @@ export function summariseEpisodes(episodes: EpisodeLite[]): Map<string, ShowSumm
     const season = String(ep.ParentIndexNumber ?? 1);
     const numbers: string[] = [];
     if (isNum(ep.IndexNumber)) {
-      const end = isNum(ep.IndexNumberEnd) && ep.IndexNumberEnd > ep.IndexNumber && ep.IndexNumberEnd - ep.IndexNumber < 10 ? ep.IndexNumberEnd : ep.IndexNumber;
+      const end =
+        isNum(ep.IndexNumberEnd) && ep.IndexNumberEnd > ep.IndexNumber && ep.IndexNumberEnd - ep.IndexNumber < 500 ? ep.IndexNumberEnd : ep.IndexNumber;
       for (let n = ep.IndexNumber; n <= end; n++) numbers.push(`${season}:${n}`);
     } else numbers.push(`${season}:id-${ep.Id}`);
     let set = show.seasons.get(season);
@@ -185,7 +196,13 @@ export function summariseEpisodes(episodes: EpisodeLite[]): Map<string, ShowSumm
     // Only episodes still in the library count as watched.
     let watched = 0;
     for (const set of show.seasons.values()) for (const n of set) if (show.played.has(n)) watched++;
-    out.set(id, { perSeason, watched, last: show.last });
+    const inventory: Inventory = {};
+    for (const [s, set] of show.seasons)
+      inventory[s] = [...set]
+        .map((n) => Number(n.split(":")[1]))
+        .filter(Number.isSafeInteger)
+        .sort((a, b) => a - b);
+    out.set(id, { inventory, perSeason, watched, last: show.last });
   }
   return out;
 }
@@ -195,20 +212,27 @@ const total = (perSeason?: Record<string, number>) => Object.values(perSeason ??
 // ---- a library check --------------------------------------------------------------------------
 
 /** Provider ids that identify the same title across libraries and servers. */
-const PROVIDERS = ["Tmdb", "Tvdb", "Imdb", "AniList", "MyAnimeList", "AniDB", "TvMaze"];
+const PROVIDERS = ["tmdb", "tvdb", "imdb", "anilist", "myanimelist", "anidb", "tvmaze"];
+function providers(ids?: Record<string, string>) {
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(ids ?? {})) {
+    const k = key.toLowerCase() === "mal" ? "myanimelist" : key.toLowerCase();
+    if (PROVIDERS.includes(k) && isStr(value)) values[k] = value.trim().toLowerCase();
+  }
+  return values;
+}
 
-const normName = (name: string) =>
-  name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/&/g, "and")
-    .replace(/[^a-z0-9]+/g, "");
-
+const normName = normaliseTitle;
+export function conflict(a: VaultEntry, b: ScanTitle) {
+  const first = providers(a.ids),
+    second = providers(b.ids);
+  return a.type !== b.type || PROVIDERS.some((p) => first[p] && second[p] && first[p] !== second[p]);
+}
 function matchKeys(t: { type: VaultType; name: string; year?: number; ids?: Record<string, string> }): string[] {
   const keys: string[] = [];
+  const ids = providers(t.ids);
   for (const p of PROVIDERS) {
-    const v = t.ids?.[p];
+    const v = ids[p];
     if (isStr(v)) keys.push(`${t.type}|${p}|${v.toLowerCase()}`);
   }
   const n = normName(t.name);
@@ -252,22 +276,25 @@ export function applyScan(state: VaultState, titles: ScanTitle[], now = Date.now
   const entries: Record<string, VaultEntry> = { ...state.entries };
   const removed = { ...state.removed };
   const byId = new Map<string, string>();
-  const byMatch = new Map<string, string>();
+  const byMatch = new Map<string, string[]>();
   for (const [key, e] of Object.entries(entries)) {
-    byId.set(e.id, key);
-    for (const k of matchKeys(e)) if (!byMatch.has(k)) byMatch.set(k, key);
+    if (!byId.has(e.id) || !e.missing) byId.set(e.id, key);
+    for (const k of matchKeys(e)) byMatch.set(k, [...(byMatch.get(k) ?? []), key]);
   }
+  const present = new Set(titles.map((t) => t.id));
   const claimed = new Set<string>();
   const result: ScanResult = { state: { entries, removed }, changed: false, newlyMissing: [], returned: [], reapply: [], added: 0 };
 
   for (const t of titles) {
     let key = byId.get(t.id);
-    if (key && claimed.has(key)) key = undefined;
+    if (key && (claimed.has(key) || conflict(entries[key], t))) key = undefined;
     let readded = false;
     if (!key) {
       for (const k of matchKeys(t)) {
-        const found = byMatch.get(k);
-        if (found && !claimed.has(found) && entries[found].type === t.type) {
+        const candidates = (byMatch.get(k) ?? []).filter((found) => !claimed.has(found) && !present.has(entries[found].id) && !conflict(entries[found], t));
+        if (candidates.length > 1) break;
+        const found = candidates[0];
+        if (found) {
           key = found;
           readded = entries[found].id !== t.id;
           break;
@@ -319,13 +346,18 @@ export function applyScan(state: VaultState, titles: ScanTitle[], now = Date.now
       }
     }
 
+    const combined = t.inventory && !before?.resetPeak ? unionInventory(before?.prior ?? before?.inventory, t.inventory) : undefined;
     const next: VaultEntry = {
       id: t.id,
+      root: t.root ?? before?.root,
+      previousIds: readded && before ? [...new Set([...(before.previousIds ?? []), before.id])].filter((id) => id !== t.id) : before?.previousIds,
+      inventory: t.inventory,
+      prior: combined && gaps(t.inventory, combined).lost.length ? combined : undefined,
       type: t.type,
       name: t.name,
       year: t.year,
       endYear: t.endYear,
-      ids: t.ids && Object.keys(t.ids).length ? t.ids : undefined,
+      ids: t.ids && Object.keys(t.ids).length ? t.ids : before?.ids,
       genres: t.genres?.length ? t.genres.slice(0, 1) : undefined,
       // In the library since Jellyfin added it, at the latest.
       added: Math.min(before?.added ?? now, t.created && t.created < now ? t.created : now),
@@ -341,7 +373,7 @@ export function applyScan(state: VaultState, titles: ScanTitle[], now = Date.now
       progress: t.progress,
       played: t.played,
       // A re-added title is a new item, so your score is still under the old one.
-      rating: t.rating ?? (readded ? before?.rating : undefined),
+      rating: t.ratingRemoved ? undefined : (t.rating ?? (readded || before?.previousIds?.length ? before?.rating : undefined)),
       tag: t.tag,
       blur: t.blur ?? before?.blur,
       hidden: before?.hidden,
@@ -384,6 +416,7 @@ export type VaultStatus = "library" | "missing" | "incomplete";
 
 export function statusOf(e: VaultEntry): VaultStatus {
   if (e.missing) return "missing";
+  if (e.type === "Series" && (shortSeasons(e).length || e.prior || gaps(e.inventory).possible.length)) return "incomplete";
   if (e.type === "Series" && isNum(e.most) && isNum(e.episodes) && e.episodes < e.most) return "incomplete";
   return "library";
 }
@@ -490,7 +523,8 @@ function readStrMap(v: unknown): Record<string, string> | undefined {
 export function readEntry(value: unknown): VaultEntry | null {
   const v = value as Partial<VaultEntry> | null;
   if (!v || !isStr(v.id) || !isStr(v.name) || !TYPES.includes(v.type as VaultType) || !isNum(v.added) || !isNum(v.at)) return null;
-  const last = v.last && isStr(v.last.code) && isNum(v.last.at) ? { code: v.last.code, name: isStr(v.last.name) ? v.last.name : undefined, at: v.last.at } : undefined;
+  const last =
+    v.last && isStr(v.last.code) && isNum(v.last.at) ? { code: v.last.code, name: isStr(v.last.name) ? v.last.name : undefined, at: v.last.at } : undefined;
   return stripUndefined({
     id: v.id,
     type: v.type as VaultType,
@@ -505,6 +539,10 @@ export function readEntry(value: unknown): VaultEntry | null {
     seasons: isNum(v.seasons) ? v.seasons : undefined,
     episodes: isNum(v.episodes) ? v.episodes : undefined,
     most: isNum(v.most) ? v.most : undefined,
+    root: isStr(v.root) ? v.root : undefined,
+    inventory: readInventory(v.inventory),
+    prior: readInventory(v.prior),
+    previousIds: Array.isArray(v.previousIds) ? v.previousIds.filter(isStr) : undefined,
     perSeason: readNumMap(v.perSeason),
     peak: readNumMap(v.peak),
     watched: isNum(v.watched) ? v.watched : undefined,
@@ -691,7 +729,23 @@ const day = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : "")
 
 /** A spreadsheet-friendly list: one row per title. */
 export function toCsv(all: VaultRow[]): string {
-  const head = ["Title", "Type", "Year", "Status", "Episodes", "Most episodes", "Seasons", "Watched", "Your rating", "First seen", "Missing since", "TMDB", "TVDB", "IMDb", "AniList"];
+  const head = [
+    "Title",
+    "Type",
+    "Year",
+    "Status",
+    "Episodes",
+    "Most episodes",
+    "Seasons",
+    "Watched",
+    "Your rating",
+    "First seen",
+    "Missing since",
+    "TMDB",
+    "TVDB",
+    "IMDb",
+    "AniList",
+  ];
   const lines = [head.join(",")];
   for (const { entry: e, status } of all) {
     lines.push(

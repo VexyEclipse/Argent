@@ -56,7 +56,7 @@ export function YearInReview({ data, ratings, items, years, userName, onClose }:
             {userName}'s <span className="yir__accent">{year}</span>
           </h2>
           <p className="yir__big">≈ {fmtInt(review.hours)} hours</p>
-          <p className="yir__lead">of films and series. That's {(review.hours / 24).toFixed(1)} days of watching.</p>
+          <p className="yir__lead">of films and series, estimated from server history. That's {(review.hours / 24).toFixed(1)} days of watching.</p>
         </>
       ),
     },

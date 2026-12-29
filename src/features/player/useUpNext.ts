@@ -20,6 +20,8 @@ export function useUpNext(opts: {
   duration: number;
   playing: boolean;
   autoplayEnabled: boolean;
+  onGroupEnd?: () => void;
+  gap?: boolean;
   playItem: (item: BaseItem | null | undefined) => void;
   exit: () => void;
 }) {
@@ -63,6 +65,14 @@ export function useUpNext(opts: {
   onEnded.current = () => {
     if (ended.current) return;
     ended.current = true;
+    if (opts.onGroupEnd) {
+      opts.onGroupEnd();
+      return;
+    }
+    if (opts.gap && next) {
+      setStillWatching(true);
+      return;
+    }
     if (next && autoplay) autoplayNext();
     else if (!stillWatching) exit();
   };
@@ -75,10 +85,10 @@ export function useUpNext(opts: {
   }, [video]);
   // A transcode can run dry a moment before the end without the browser saying it ended.
   useEffect(() => {
-    if (!playing || !duration || duration - current > END_MARGIN_SECONDS) return;
+    if (opts.onGroupEnd || !playing || !duration || duration - current > END_MARGIN_SECONDS) return;
     const t = window.setTimeout(() => onEnded.current(), STALLED_AT_END_MS);
     return () => window.clearTimeout(t);
-  }, [current, playing, duration]);
+  }, [current, playing, duration, opts.onGroupEnd]);
 
   const keepWatching = () => {
     writeAutoplayChain(0);

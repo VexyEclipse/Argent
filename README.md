@@ -211,7 +211,7 @@ This is the short list. [docs/FEATURES.md](docs/FEATURES.md) explains each one i
 - Layouts for desktop, phone and TV, chosen automatically.
 - Downloads for offline viewing, in the Windows and Android apps or the web version over https.
 - Send playback to another device and use Argent as the remote.
-- Chromecast, from the Windows and Android apps.
+- Chromecast, from the Windows and Android apps, and from an iPhone, iPad or any browser when the web version's host is [set up for it](#casting-from-a-browser).
 - Watch Together: play in sync with other people (Jellyfin's SyncPlay).
 
 **For server administrators**
@@ -304,6 +304,29 @@ location /seerr/api/v1/ {
     proxy_pass http://192.168.1.20:5055/api/v1/;
 }
 ```
+
+### Casting from a browser
+
+Browsers can't reach a Chromecast themselves, so the computer hosting the web version can do it for them, iPhones and iPads included. It needs Node.js, and has to be on the same network as the Chromecast. The Docker image can't do this by itself.
+
+1. In the source folder, start the casting service with your Jellyfin address. It listens on port 8091, for this computer only:
+
+   ```bash
+   node server/cast-proxy.cjs http://127.0.0.1:8096
+   ```
+
+2. Have your web server pass `/cast/` on to it. With nginx:
+
+   ```nginx
+   location /cast/ {
+       proxy_pass http://127.0.0.1:8091;
+       proxy_read_timeout 60s;
+   }
+   ```
+
+3. Add `"castProxy": true` to `dist/argent.config.json`.
+
+Chromecasts then show up under **Devices** and in the player. Only people signed in to your Jellyfin server can use it.
 
 ### Things to know
 

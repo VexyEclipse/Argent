@@ -60,12 +60,12 @@ export function DeleteDialog({ items }: { items: BaseItem[] }) {
 
   const what =
     onlyCollections || onlyPlaylists
-    ? `The ${onlyPlaylists ? "playlist" : "collection"}${items.length === 1 ? " is" : "s are"} removed. The movies and shows in ${items.length === 1 ? "it" : "them"} stay in your library.`
-    : one?.Type === "Series"
-      ? "Every season and episode of this series, and their files, are permanently deleted from your server's disk."
-      : one?.Type === "Season"
-        ? "Every episode in this season, and their files, are permanently deleted from your server's disk."
-        : `The ${items.length === 1 ? "file is" : "files are"} permanently deleted from your server's disk.`;
+      ? `The ${onlyPlaylists ? "playlist" : "collection"}${items.length === 1 ? " is" : "s are"} removed. The movies and shows in ${items.length === 1 ? "it" : "them"} stay in your library.`
+      : one?.Type === "Series"
+        ? "Every season and episode of this series, and their files, are permanently deleted from your server's disk."
+        : one?.Type === "Season"
+          ? "Every episode in this season, and their files, are permanently deleted from your server's disk."
+          : `The ${items.length === 1 ? "file is" : "files are"} permanently deleted from your server's disk.`;
 
   const run = async () => {
     setBusy(true);
@@ -192,7 +192,13 @@ export function RefreshDialog({ items }: { items: BaseItem[] }) {
     >
       <div className="mdialog__options" role="radiogroup" aria-label="Refresh mode">
         {REFRESH_MODES.map((m) => (
-          <button key={m.value} role="radio" aria-checked={mode === m.value} className={`mdialog__option ${mode === m.value ? "is-on" : ""}`} onClick={() => setMode(m.value)}>
+          <button
+            key={m.value}
+            role="radio"
+            aria-checked={mode === m.value}
+            className={`mdialog__option ${mode === m.value ? "is-on" : ""}`}
+            onClick={() => setMode(m.value)}
+          >
             <span className="mdialog__radio" />
             <span>
               <span className="mdialog__option-label">{m.label}</span>
@@ -208,7 +214,7 @@ export function RefreshDialog({ items }: { items: BaseItem[] }) {
             <span>
               Fix episode titles and pictures
               <span className="check__hint">
-                Titles that are only a file name get their proper title; every episode gets its still from TheMovieDb (replacing the -thumb.jpg beside each video when artwork is kept in media folders).
+                Correct titles based on filenames and fill missing episode stills. To change an existing still, preview a replacement in Edit images.
               </span>
             </span>
           </label>
@@ -294,13 +300,26 @@ export function AddToListDialog({ items, kind }: { items: BaseItem[]; kind: "col
           create();
         }}
       >
-        <input className="input" placeholder={`New ${noun} name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} aria-label={`New ${noun} name`} />
+        <input
+          className="input"
+          placeholder={`New ${noun} name`}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={120}
+          aria-label={`New ${noun} name`}
+        />
         <Button type="submit" variant="secondary" icon="plus" disabled={!name.trim() || busy}>
           Create
         </Button>
       </form>
       {(lists.data?.length ?? 0) > 6 && (
-        <input className="input mdialog__filter" placeholder={`Find a ${noun}`} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={`Find a ${noun}`} />
+        <input
+          className="input mdialog__filter"
+          placeholder={`Find a ${noun}`}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label={`Find a ${noun}`}
+        />
       )}
       {lists.isPending ? (
         <Spinner />

@@ -1,3 +1,5 @@
+import { TitleTools } from "@/features/hub/TitleTools";
+import { options, useProtected } from "@/features/hub/state";
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient, type Query } from "@tanstack/react-query";
@@ -41,7 +43,9 @@ import "./details.css";
 export default function DetailsPage() {
   const { id = "" } = useParams();
   const item = useQuery({ queryKey: ["item", id], queryFn: () => getItemFull(id), staleTime: 30_000 });
-  const shown = item.data;
+  const hide = useProtected(item.data);
+  const [revealed, reveal] = useState("");
+  const shown = hide && revealed !== id ? undefined : item.data;
   usePageTitle(shown && (shown.Type === "Episode" ? `${shown.SeriesName}: ${shown.Name}` : shown.Name));
 
   if (item.isPending) return <Spinner />;
@@ -53,6 +57,23 @@ export default function DetailsPage() {
     );
   const data = item.data;
 
+  if (hide && revealed !== id)
+    return (
+      <div className="page hub">
+        <h1>
+          {data.SeriesName} · {episodeCode(data)}
+        </h1>
+        <div className="studio-actions">
+          <Link className="chip is-active" to={"/play/" + id}>
+            Play
+          </Link>
+          <button className="chip" onClick={() => reveal(id)}>
+            Reveal episode details
+          </button>
+        </div>
+        <TitleTools item={data} />
+      </div>
+    );
   switch (data.Type) {
     case "Series":
       return <SeriesDetails item={data} />;
@@ -86,6 +107,7 @@ function MovieDetails({ item }: { item: BaseItem }) {
     <Tinted item={item}>
       <Hero item={item} />
       <div className="details__body">
+        <TitleTools item={item} />
         <CollectionRow item={item} />
         <CastRow people={item.People} />
         <ExtrasRow item={item} />
@@ -146,11 +168,17 @@ function SeriesDetails({ item }: { item: BaseItem }) {
     const extras: MenuExtra[] = [];
     if (downloadsSupported()) extras.push({ id: "download-season", label: "Download season", icon: "download", run: () => downloadSeason(s) });
     if ((s.IndexNumber ?? 0) > 0)
-      extras.push({ id: "rate-season", label: ratings.ratings[s.Id] ? "Change season score" : "Rate this season", icon: "star", run: () => rateDialog.open(seasonTarget(s)) });
+      extras.push({
+        id: "rate-season",
+        label: ratings.ratings[s.Id] ? "Change season score" : "Rate this season",
+        icon: "star",
+        run: () => rateDialog.open(seasonTarget(s)),
+      });
     openMenu({ ...s, SeriesName: s.SeriesName ?? item.Name }, { x: e.clientX, y: e.clientY }, false, extras);
   };
 
   const playTarget = nextUp.data ?? null;
+  const safeNext = useProtected(playTarget);
   const started = (item.UserData?.PlayedPercentage ?? 0) > 0 || Boolean(playTarget && progressOf(playTarget) > 0);
   const shuffle = async () => {
     const episode = await shuffleEpisode(item.Id).catch(() => null);
@@ -175,12 +203,13 @@ function SeriesDetails({ item }: { item: BaseItem }) {
         <EditionPicker series={item} editions={editions} />
         {playTarget && started && (
           <p className="hero__next">
-            <span className="eyebrow">Up next</span> {episodeCode(playTarget)} — {playTarget.Name}
+            <span className="eyebrow">Up next</span> {episodeCode(playTarget)} {!safeNext && playTarget.Name}
           </p>
         )}
       </Hero>
 
       <div className="details__body">
+        <TitleTools item={item} />
         <SeasonScores series={item} seasons={seasonList} onRate={(s) => rateDialog.open(seasonTarget(s))} />
         {seasons.isPending && (
           // Holds the episodes' place, so the cast doesn't jump down when they arrive.
@@ -357,6 +386,8 @@ function EpisodeList({
   });
   const filler = useFillerIds(seriesId);
   const names = useEpisodeNames(seriesId);
+  const protect = options.use().spoilers;
+  const [reveals, setReveals] = useState<string[]>([]);
   const stills = useEpisodeStills(seriesId, episodes.data, seriesIds);
 
   const [found, setFound] = useState<string>();
@@ -398,101 +429,111 @@ function EpisodeList({
           Getting episode pictures from TheMovieDb… {stills.total - stills.left} of {stills.total}
         </p>
       )}
-    <ol className={`episodes ${episodes.isPlaceholderData ? "is-stale" : ""}`} inert={episodes.isPlaceholderData} data-nav-list>
-      {episodes.data.map((ep) => {
-        const progress = progressOf(ep);
-        const played = ep.UserData?.Played;
-        const heading = headings.get(ep.Id);
-        return (
-          <Fragment key={ep.Id}>
-          {heading && (
-            <li className="episodes__part">
-              <h3>{heading}</h3>
-            </li>
-          )}
-          <li
-            id={`ep-${ep.Id}`}
-            className={`episode ${ep.Id === highlightId ? "is-next" : ""} ${ep.Id === found ? "is-found" : ""}`}
-            data-nav-item
-            onContextMenu={(e) => {
-              e.preventDefault();
-              openMenu(ep, { x: e.clientX, y: e.clientY });
-            }}
-          >
-            <button className="episode__thumb" onClick={() => navigate(`/play/${ep.Id}`)} aria-label={`Play ${ep.Name}`} data-nav-entry>
-              <Artwork image={landscapeImage(ep, 480)} alt="" />
-              <span className="episode__play">
-                <Icon name="play" size={20} />
-              </span>
-              {progress > 0 && progress < 100 && (
-                <span className="card__progress">
-                  <span style={{ width: `${progress}%` }} />
-                </span>
+      <ol className={`episodes ${episodes.isPlaceholderData ? "is-stale" : ""}`} inert={episodes.isPlaceholderData} data-nav-list>
+        {episodes.data.map((ep) => {
+          const progress = progressOf(ep);
+          const played = ep.UserData?.Played;
+          const hidden = protect && !played && !progress && !reveals.includes(ep.Id);
+          const heading = headings.get(ep.Id);
+          return (
+            <Fragment key={ep.Id}>
+              {heading && (
+                <li className="episodes__part">
+                  <h3>{heading}</h3>
+                </li>
               )}
-            </button>
-            <div className="episode__text">
-              <div className="episode__head">
-                <Link to={`/details/${ep.Id}`} className="episode__title">
-                  <span className="episode__num">{ep.IndexNumber ?? "–"}</span>
-                  {names.get(ep.Id) ?? ep.Name}
-                  {filler.has(ep.Id) && <FillerBadge />}
-                </Link>
-                <span className="episode__download">
-                  <DownloadButton item={ep} size="sm" />
-                </span>
+              <li
+                id={`ep-${ep.Id}`}
+                className={`episode ${ep.Id === highlightId ? "is-next" : ""} ${ep.Id === found ? "is-found" : ""}`}
+                data-nav-item
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  openMenu(ep, { x: e.clientX, y: e.clientY });
+                }}
+              >
                 <button
-                  className={`episode__watched ${played ? "is-on" : ""}`}
-                  onClick={() => toggleEpisode(ep)}
-                  aria-label={played ? "Mark unwatched" : "Mark watched"}
-                  title={played ? "Watched" : "Mark watched"}
+                  className="episode__thumb"
+                  onClick={() => navigate(`/play/${ep.Id}`)}
+                  aria-label={hidden ? "Play " + episodeCode(ep) : "Play " + ep.Name}
+                  data-nav-entry
                 >
-                  <Icon name="check" size={15} />
+                  <Artwork image={hidden ? null : landscapeImage(ep, 480)} alt="" />
+                  <span className="episode__play">
+                    <Icon name="play" size={20} />
+                  </span>
+                  {progress > 0 && progress < 100 && (
+                    <span className="card__progress">
+                      <span style={{ width: `${progress}%` }} />
+                    </span>
+                  )}
                 </button>
-              </div>
-              <div className="episode__meta">
-                {[
-                  formatRuntime(ep.RunTimeTicks),
-                  ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null,
-                ]
-                  .filter(Boolean)
-                  .join("  ·  ")}
-                {isAdmin && ep.Copies && (
-                  <span
-                    className="episode__copies"
-                    title={`This episode is in the library ${ep.Copies.length + 1} times. Shown here: ${ep.MediaSources?.[0]?.Path ?? "this copy"}. Also: ${ep.Copies.map((c) => c.Path ?? c.Id).join(", ")}`}
-                  >
-                    {ep.Copies.length + 1} copies
-                  </span>
-                )}
-              </div>
-              {ep.Overview && <p className="episode__overview">{plainText(ep.Overview)}</p>}
-              {offer?.episodeId === ep.Id && (
-                <div className="episode__offer" role="status">
-                  <span>
-                    Mark the {offer.count === 1 ? "earlier episode" : `${offer.count} earlier episodes`} watched too?
-                  </span>
-                  <div className="episode__offer-actions">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      icon="checkAll"
-                      disabled={bulk.isPending}
-                      onClick={() => bulk.mutate({ ids: offer.ids, value: true }, { onSettled: () => setOffer(null) })}
+                <div className="episode__text">
+                  <div className="episode__head">
+                    <Link to={`/details/${ep.Id}`} className="episode__title">
+                      <span className="episode__num">{ep.IndexNumber ?? "–"}</span>
+                      {hidden ? "Unwatched episode" : (names.get(ep.Id) ?? ep.Name)}
+                      {filler.has(ep.Id) && <FillerBadge />}
+                    </Link>
+                    <span className="episode__download">
+                      <DownloadButton item={ep} size="sm" />
+                    </span>
+                    <button
+                      className={`episode__watched ${played ? "is-on" : ""}`}
+                      onClick={() => toggleEpisode(ep)}
+                      aria-label={played ? "Mark unwatched" : "Mark watched"}
+                      title={played ? "Watched" : "Mark watched"}
                     >
-                      Mark watched
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setOffer(null)}>
-                      No thanks
-                    </Button>
+                      <Icon name="check" size={15} />
+                    </button>
                   </div>
+                  <div className="episode__meta">
+                    {[
+                      formatRuntime(ep.RunTimeTicks),
+                      ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null,
+                    ]
+                      .filter(Boolean)
+                      .join("  ·  ")}
+                    {isAdmin && ep.Copies && (
+                      <span
+                        className="episode__copies"
+                        title={`This episode is in the library ${ep.Copies.length + 1} times. Shown here: ${ep.MediaSources?.[0]?.Path ?? "this copy"}. Also: ${ep.Copies.map((c) => c.Path ?? c.Id).join(", ")}`}
+                      >
+                        {ep.Copies.length + 1} copies
+                      </span>
+                    )}
+                  </div>
+                  {hidden ? (
+                    <button className="link-button" onClick={() => setReveals([...reveals, ep.Id])}>
+                      Reveal details
+                    </button>
+                  ) : (
+                    ep.Overview && <p className="episode__overview">{plainText(ep.Overview)}</p>
+                  )}
+                  {offer?.episodeId === ep.Id && (
+                    <div className="episode__offer" role="status">
+                      <span>Mark the {offer.count === 1 ? "earlier episode" : `${offer.count} earlier episodes`} watched too?</span>
+                      <div className="episode__offer-actions">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon="checkAll"
+                          disabled={bulk.isPending}
+                          onClick={() => bulk.mutate({ ids: offer.ids, value: true }, { onSettled: () => setOffer(null) })}
+                        >
+                          Mark watched
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setOffer(null)}>
+                          No thanks
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </li>
-          </Fragment>
-        );
-      })}
-    </ol>
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
     </>
   );
 }
@@ -550,7 +591,7 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
                 size="lg"
                 icon="skipNext"
                 onClick={() => navigate(`/details/${next.Id}`)}
-                aria-label={`Next episode: ${next.Name}`}
+                aria-label="Next episode"
                 title="Next episode"
                 data-label="Next"
               />
@@ -559,6 +600,7 @@ function EpisodeDetails({ item }: { item: BaseItem }) {
         }
       />
       <div className="details__body">
+        <TitleTools item={item} />
         <CastRow people={item.People?.filter((p) => p.Type === "GuestStar" || p.Type === "Director" || p.Type === "Writer")} title="Guest Stars & Crew" />
         {item.SeasonId && item.SeriesId && (
           <section className="seasons">

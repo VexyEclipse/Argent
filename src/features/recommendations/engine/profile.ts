@@ -1,3 +1,4 @@
+import { isTrivia } from "./similarity";
 import type { EngineItem, Feedback, HistorySignal, PersonRole } from "./types";
 
 const DAY = 86_400_000;
@@ -31,10 +32,11 @@ export interface Profile {
   typeShare: { Movie: number; Series: number };
   ratingMean: number;
   runtimeMedian?: number;
-  /** Features pulled down by dismissals and abandoned titles. */
+  /** What you turn down more than you watch it: genres and tags of dismissed, low-rated and abandoned titles (0–1). */
   negativeGenres: Map<string, number>;
+  negativeTags: Map<string, number>;
   /** History titles ordered by engagement weight (seeds for "Because you watched"). */
-  seeds: { item: EngineItem; weight: number }[];
+  seeds: { item: EngineItem; weight: number; watched: boolean }[];
 }
 
 export const decadeOf = (year?: number) => (year ? Math.floor(year / 10) * 10 : undefined);
@@ -62,29 +64,34 @@ export function engagementWeight(signal: HistorySignal, now: number): number {
   // Old history still counts, recent history counts more (half-life ~4 months).
   const recency = 0.35 + 0.65 * Math.exp(-ageDays / 180);
 
+  // Your score says it best: one for a film you gave up on here is for having seen it since.
+  const { rating, likes } = item.user;
+  const scored = typeof rating === "number";
+
   let base: number;
-  if (signal.abandoned) {
+  if (signal.abandoned && !scored) {
     base = -0.35;
   } else if (item.type === "Series") {
     // Many episodes watched is strong evidence even when the series isn't finished.
     const episodes = signal.episodes ?? 0;
     base = Math.min(1.25, 0.25 + 0.75 * Math.min(1, episodes / 8) + 0.25 * completion);
   } else {
-    base = completion >= 0.9 ? 1 : 0.2 + 0.8 * completion;
+    base = completion >= 0.9 || scored ? 1 : 0.2 + 0.8 * completion;
   }
 
   const rewatch = plays > 1 ? 1 + 0.25 * Math.min(plays - 1, 4) : 1;
   let explicit = 1;
   if (item.user.favorite) explicit *= 1.6;
-  if (item.user.likes === true) explicit *= 1.4;
-  if (item.user.likes === false) return -0.6 * recency;
-  if (typeof item.user.rating === "number") {
-    // A low score is an explicit "not this": 4 → -0.15, 1 → -0.45.
-    if (item.user.rating <= 4) return -(0.15 + 0.1 * (4 - Math.max(1, item.user.rating))) * recency;
-    explicit *= 0.4 + item.user.rating / 10; // 5→0.9, 8→1.2, 10→1.4
-  }
+  const weight = (score: number) => base * recency * (base > 0 ? rewatch * explicit * score : 1);
 
-  return base * recency * (base > 0 ? rewatch * explicit : 1);
+  // Jellyfin turns any score into a like or a dislike as well (under 6.5 is a dislike), so
+  // those only count for a title without one.
+  if (!scored) return likes === false ? -0.6 * recency : weight(likes ? 1.4 : 1);
+  // A low score is an explicit "not this": 4 → -0.15, 1 → -0.45.
+  if (rating <= 4) return -(0.15 + 0.1 * (4 - Math.max(1, rating))) * recency;
+  // A middling one says little either way: from there up to 6, which is as good as no score.
+  if (rating < 6) return -0.15 * recency + ((rating - 4) / 2) * (weight(1) + 0.15 * recency);
+  return weight(0.4 + rating / 10); // 8 → 1.2, 10 → 1.4
 }
 
 /** 0.36 at one title, 0.6 at two, 0.75 at three: patterns need repetition. */
@@ -113,6 +120,43 @@ function normaliseAffinity(
   return out;
 }
 
+/** What one "Not interested" weighs, next to a low score (0.15–0.45) or giving up on a film (up to 0.35). */
+const DISMISSED = 0.2;
+
+/**
+ * What the titles you turned down have in common, less what's common anyway: in a library
+ * full of animation, or for someone who watches it all the time, turning down five animated
+ * comedies says something about comedies and nothing about animation. What else you turn
+ * down doesn't take that back.
+ */
+function turnedDown(
+  titles: { features: string[]; weight: number }[],
+  liked: Map<string, { weight: number }>,
+  totalLiked: number,
+  libraryCounts: Map<string, number>,
+  libraryTotal: number,
+): Map<string, number> {
+  const raw = new Map<string, number>();
+  let total = 0;
+  for (const { features, weight } of titles) {
+    // Each counts for one title at most, and for less as it fades.
+    const one = Math.min(1, weight / DISMISSED);
+    total += one;
+    for (const f of new Set(features)) raw.set(f, (raw.get(f) ?? 0) + one);
+  }
+  const out = new Map<string, number>();
+  for (const [f, count] of raw) {
+    const usual = Math.max((libraryCounts.get(f) ?? 0) / Math.max(1, libraryTotal), (liked.get(f)?.weight ?? 0) / Math.max(totalLiked, 1e-9));
+    const expected = usual * total;
+    // One title turned down is about that title, however strongly. It takes a second to be about its
+    // kind, and a little more the more you turn down: among many, some share a tag by chance.
+    const pattern = support(Math.max(0, count - 1 - expected - total / 24));
+    const value = pattern * (1 - expected / count);
+    if (value > 0) out.set(f, value);
+  }
+  return out;
+}
+
 const ROLE_WEIGHT: Record<PersonRole, number> = { Director: 1.25, Writer: 0.7, Actor: 1 };
 
 export function buildProfile(
@@ -128,9 +172,14 @@ export function buildProfile(
   const studios = new Map<string, { weight: number; titles: number }>();
   const people = new Map<string, { weight: number; titles: number; name: string; role: PersonRole }>();
   const decades = new Map<number, number>();
-  const negative = new Map<string, number>();
+  const negative = new Map<string, { item: EngineItem; weight: number }>();
+  // Both scored low and dismissed is still one title, and so are two copies or cuts of a film.
+  const turnDown = (item: EngineItem, weight: number) => {
+    const key = item.film ?? item.id;
+    negative.set(key, { item, weight: Math.max(weight, negative.get(key)?.weight ?? 0) });
+  };
   const typeWeight = { Movie: 0, Series: 0 };
-  const seeds: { item: EngineItem; weight: number }[] = [];
+  const seeds: Profile["seeds"] = [];
   const ratings: number[] = [];
   const runtimes: number[] = [];
   let totalWeight = 0;
@@ -146,12 +195,13 @@ export function buildProfile(
     const w = engagementWeight(signal, now);
     const { item } = signal;
     if (w <= 0) {
-      item.genres.forEach((g) => negative.set(g, (negative.get(g) ?? 0) + -w));
+      turnDown(item, -w);
       continue;
     }
     totalWeight += w;
     typeWeight[item.type] += w;
-    seeds.push({ item, weight: w });
+    // Favourites you haven't watched are taste too, but not something you watched.
+    seeds.push({ item, weight: w, watched: signal.plays > 0 });
 
     item.genres.forEach((g) => add(genres, g, w));
     const sorted = [...item.genres].sort();
@@ -176,10 +226,11 @@ export function buildProfile(
     if (item.type === "Movie" && item.runtimeMinutes) runtimes.push(item.runtimeMinutes);
   }
 
-  // Dismissed titles are an explicit "not this", weaker than an abandoned watch.
+  // Dismissed titles are an explicit "not this", about how you felt then: it fades. Two of a kind
+  // count for about four months, ten for about a year.
   for (const item of dismissedItems) {
-    if (!feedback.dismissed[item.id]) continue;
-    item.genres.forEach((g) => negative.set(g, (negative.get(g) ?? 0) + 0.2));
+    const at = feedback.dismissed[item.id];
+    if (at) turnDown(item, DISMISSED * Math.exp(-Math.max(0, now - at) / (180 * DAY)));
   }
 
   // People: no library baseline (most people appear once), so use share × support.
@@ -212,9 +263,6 @@ export function buildProfile(
     if (max > 0) for (const [k, v] of decadeAff) decadeAff.set(k, v / max);
   }
 
-  const negMax = Math.max(0, ...negative.values());
-  if (negMax > 0) for (const [k, v] of negative) negative.set(k, Math.min(1, v / Math.max(negMax, 1)));
-
   runtimes.sort((a, b) => a - b);
   const typeTotal = typeWeight.Movie + typeWeight.Series || 1;
 
@@ -230,7 +278,20 @@ export function buildProfile(
     typeShare: { Movie: typeWeight.Movie / typeTotal, Series: typeWeight.Series / typeTotal },
     ratingMean: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : 6.5,
     runtimeMedian: runtimes.length ? runtimes[Math.floor(runtimes.length / 2)] : undefined,
-    negativeGenres: negative,
+    negativeGenres: turnedDown(
+      [...negative.values()].map((n) => ({ features: n.item.genres, weight: n.weight })),
+      genres,
+      totalWeight,
+      library.genres,
+      library.total,
+    ),
+    negativeTags: turnedDown(
+      [...negative.values()].map((n) => ({ features: n.item.tags.filter((t) => !isTrivia(t)), weight: n.weight })),
+      tags,
+      totalWeight,
+      library.tags,
+      library.total,
+    ),
     seeds: seeds.sort((a, b) => b.weight - a.weight),
   };
 }

@@ -11,10 +11,12 @@ import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
 import { showToast } from "@/components/Toast";
+import { PinnedShelves } from "@/features/search/Shelves";
 import { Row } from "@/components/Row";
 import { MediaBar } from "@/features/mediabar/MediaBar";
 import { useRecommendations, type UiPick } from "@/features/recommendations/useRecommendations";
 import { recordImpressions, recordOpen } from "@/features/recommendations/feedback";
+import { useSeen } from "@/features/recommendations/useSeen";
 import { useLibraryGroups } from "@/api/libraries";
 import { interleave } from "@/features/mediabar/logic";
 import { useComingUp } from "@/features/upcoming/useComingUp";
@@ -114,23 +116,6 @@ function useCollections(enabled: boolean) {
   });
 }
 
-/** Records which recommendations were actually seen, to rotate stale ones out. */
-function useImpressions(picks: UiPick[] | undefined) {
-  const { user } = useAuth();
-  useEffect(() => {
-    if (!user || !picks?.length) return;
-    const t = window.setTimeout(
-      () =>
-        recordImpressions(
-          user.Id,
-          picks.slice(0, 8).map((p) => p.item.Id),
-        ),
-      2500,
-    );
-    return () => window.clearTimeout(t);
-  }, [picks, user]);
-}
-
 /** "42m left": what's still to watch of something started. */
 function timeLeft(item: BaseItem): string | undefined {
   const left = formatRuntime((item.RunTimeTicks ?? 0) - (item.UserData?.PlaybackPositionTicks ?? 0));
@@ -181,8 +166,13 @@ export function HomePage() {
   const { user } = useAuth();
   const [ambient, setAmbient] = useState<string | null>(null);
   const { order, isShown } = useHomeRows();
-  const resume = useQuery({ queryKey: ["home", "resume"], queryFn: () => getResume(20).then((r) => r.Items), staleTime: 30_000 });
-  const nextUp = useQuery({ queryKey: ["home", "nextup"], queryFn: () => getNextUp({ limit: 20 }).then((r) => r.Items), staleTime: 30_000 });
+  const resume = useQuery({ enabled: isShown("continue"), queryKey: ["home", "resume"], queryFn: () => getResume(20).then((r) => r.Items), staleTime: 30_000 });
+  const nextUp = useQuery({
+    enabled: isShown("continue"),
+    queryKey: ["home", "nextup"],
+    queryFn: () => getNextUp({ limit: 20 }).then((r) => r.Items),
+    staleTime: 30_000,
+  });
   const recent = useRecentlyAdded(Boolean(user?.Configuration?.HidePlayedInLatest), isShown("recent"));
   const groups = useLibraryGroups();
   const hasAnime = groups.anime.length > 0;
@@ -196,13 +186,13 @@ export function HomePage() {
     hasAnime && isShown("anime"),
   );
   const collections = useCollections(isShown("collections"));
-  const recs = useRecommendations();
-  const comingUp = useComingUp();
-  const watchlist = useWatchlistItems();
+  const recs = useRecommendations(order.some((id) => isShown(id) && /^(personal-|recommended|discover|genres)/.test(id)));
+  const comingUp = useComingUp(isShown("coming-up"));
+  const watchlist = useWatchlistItems(isShown("watchlist"));
   const watchlistToWatch = useMemo(() => (watchlist.data ?? []).filter((i) => !isFinished(i)).slice(0, 24), [watchlist.data]);
 
-  useImpressions(recs.data?.recommended);
-
+  // Which recommendations were really looked at, to rotate stale ones out.
+  const seenRef = useSeen((ids) => user && recordImpressions(user.Id, ids), recs.day);
   const onOpen = useCallback((item: BaseItem) => user && recordOpen(user.Id, item.Id), [user]);
 
   // Continue Watching and Next Up overlap for shows mid-episode; keep each once. An episode
@@ -348,7 +338,7 @@ export function HomePage() {
         }
       >
         {recs.data?.recommended.map((p) => (
-          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} onDismiss={(i) => recs.dismiss(i.Id)} showReason />
+          <PickCard key={p.item.Id} pick={p} onOpen={onOpen} onDismiss={(i) => recs.dismiss(i.Id)} seenRef={seenRef} showReason />
         ))}
       </Row>
     ),
@@ -432,7 +422,21 @@ export function HomePage() {
       <TvSpotlight />
 
       <div className="home__rows">
+        {[resume, nextUp, recent, anime, series, movies, watchlist, collections].map(
+          (q, i) =>
+            q.isError && (
+              <button key={i} className="chip" onClick={() => void q.refetch()}>
+                Retry {["Continue Watching", "Next Up", "Recent", "Anime", "Series", "Movies", "Watchlist", "Collections"][i]}
+              </button>
+            ),
+        )}
+        {recs.error && (
+          <button className="chip" onClick={recs.retry}>
+            Retry recommendations
+          </button>
+        )}
         <Rows>{rows}</Rows>
+        <PinnedShelves />
         <div className="home__edit">
           <Link to="/profile?tab=settings#settings-home">
             <Icon name="sliders" size={16} /> Choose and arrange these rows
@@ -448,10 +452,12 @@ function PickCard({
   pick,
   onOpen,
   onDismiss,
+  seenRef,
   showReason,
   wide,
 }: {
   pick: UiPick;
+  seenRef?: ReturnType<typeof useSeen>;
   /** A wide picture with the name over it. */
   wide?: boolean;
   onOpen: (i: BaseItem) => void;
@@ -459,7 +465,7 @@ function PickCard({
   showReason?: boolean;
 }) {
   return (
-    <div className={`pick pick--${pick.strength}`} onClickCapture={() => onOpen(pick.item)}>
+    <div className={`pick pick--${pick.strength}`} ref={seenRef} data-seen={pick.item.Id} onClickCapture={() => onOpen(pick.item)}>
       <MediaCard
         item={pick.item}
         variant={wide ? "landscape" : "poster"}

@@ -25,7 +25,13 @@ import { installSpatialNavigation } from "@/platform/spatialNavigation";
 import { linkOnScreen, notePlace, placeOf, scrollPageTo, useOwnScrollRestoration } from "./places";
 import { useSearchShortcut } from "./useSearchShortcut";
 
-type NavItem = { to: string; label: string; icon: IconName; end?: boolean; /** Left out of the mobile tab bar (it's in the account menu there). */ tabbar?: false };
+type NavItem = {
+  to: string;
+  label: string;
+  icon: IconName;
+  end?: boolean;
+  /** Left out of the mobile tab bar (it's in the account menu there). */ tabbar?: false;
+};
 
 /** Main sections. Anime appears only when the user has an anime library. */
 function useNav(): NavItem[] {
@@ -60,6 +66,8 @@ function Avatar({ size = 32 }: { size?: number }) {
   );
 }
 
+import { usePending, retrySaves } from "@/api/pending";
+import { useDownloads, syncOfflineProgress } from "@/features/downloads/store";
 function ProfileMenu() {
   const { user, isAdmin, signOut, addAccount, accounts, switchAccount, account } = useAuth();
   const [open, setOpen] = useState(false);
@@ -88,11 +96,19 @@ function ProfileMenu() {
     };
   }, [open]);
 
+  const jobs = usePending(user?.Id ?? "");
+  const dirty = useDownloads().filter((r) => r.dirty);
   const otherAccounts = accounts.filter((a) => a.userId !== account?.userId || a.serverId !== account?.serverId);
 
   return (
     <div className="menu" ref={ref}>
-      <button className="nav__avatar" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={vaultNews ? "Account (news in your Vault)" : "Account"}>
+      <button
+        className="nav__avatar"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={vaultNews ? "Account (news in your Vault)" : "Account"}
+      >
         <Avatar />
         {vaultNews > 0 && <span className="nav__dot" aria-hidden="true" />}
       </button>
@@ -106,6 +122,40 @@ function ProfileMenu() {
                 <div className="menu__meta">{account?.serverName}</div>
               </div>
             </div>
+            <button
+              className="menu__item"
+              role="menuitem"
+              onClick={() => {
+                retrySaves(user?.Id ?? "");
+                void syncOfflineProgress();
+              }}
+            >
+              <Icon name="refresh" size={18} />
+              {jobs.length || dirty.length ? "Waiting to sync · Retry (" + (jobs.length + dirty.length) + ")" : "Synced"}
+            </button>
+            {(jobs.length > 0 || dirty.length > 0) && (
+              <div className="menu__meta" role="status">
+                {[
+                  ...new Set(
+                    jobs.map((j) =>
+                      j
+                        .replace(/^argent-/, "")
+                        .replace(/^hub\//, "")
+                        .replaceAll("-", " "),
+                    ),
+                  ),
+                  ...(dirty.length ? ["Playback progress × " + dirty.length] : []),
+                ].join(" · ")}
+              </div>
+            )}
+            {dirty.some((r) => r.conflict) && (
+              <Link className="menu__item" to="/downloads">
+                Choose resume positions
+              </Link>
+            )}
+            <Link className="menu__item" to="/hub" role="menuitem">
+              <Icon name="film" size={18} /> Library hub
+            </Link>
             <Link className="menu__item" to="/profile" role="menuitem">
               <Icon name="gear" size={18} /> Profile & settings
             </Link>

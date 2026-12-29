@@ -2,6 +2,7 @@
 // Jellyfin DisplayPreferences so it follows them across devices.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { accountStorage, queueSave, registerSave } from "@/api/pending";
 import { client } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -10,7 +11,7 @@ import { addEntry, emptyWatchlist, mergeCustomPrefs, normalise, removeEntry, toC
 const PREFS_ID = "argent-watchlist";
 const PREFS_CLIENT = "Argent";
 
-const key = (userId: string) => `argent.watchlist.${userId}`;
+const key = (userId: string) => accountStorage("argent.watchlist", userId);
 
 const listeners = new Set<() => void>();
 
@@ -46,8 +47,6 @@ export function readWatchlist(userId: string): WatchlistState {
   return state;
 }
 
-let syncTimer = 0;
-
 function write(userId: string, state: WatchlistState, sync = true) {
   try {
     localStorage.setItem(key(userId), JSON.stringify(state));
@@ -56,8 +55,7 @@ function write(userId: string, state: WatchlistState, sync = true) {
   }
   emit();
   if (!sync) return;
-  window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => pushToServer(userId), 1500);
+  queueSave(PREFS_ID, userId);
 }
 
 interface DisplayPreferences {
@@ -68,34 +66,32 @@ interface DisplayPreferences {
 
 const prefsPath = `/DisplayPreferences/${PREFS_ID}`;
 
-async function pushToServer(userId: string) {
-  try {
-    const c = client();
-    const query = { userId, client: PREFS_CLIENT };
-    const current = await c.request<DisplayPreferences>(prefsPath, { query });
-    // Fold in anything another device saved meanwhile before overwriting.
-    const merged = mergeCustomPrefs(readWatchlist(userId), current?.CustomPrefs);
-    write(userId, merged, false);
-    const body: DisplayPreferences = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), ...toCustomPrefs(merged) } };
-    await c.request<void>(prefsPath, { method: "POST", query, body });
-  } catch {
-    /* offline or older server: local copy still works */
-  }
-}
+registerSave(PREFS_ID, async (userId, c) => {
+  const query = { userId, client: PREFS_CLIENT };
+  const current = await c.request<DisplayPreferences>(prefsPath, { query });
+  if (client() !== c) throw new Error("Profile changed");
+  // Fold in anything another device saved meanwhile before overwriting.
+  const merged = mergeCustomPrefs(readWatchlist(userId), current?.CustomPrefs);
+  write(userId, merged, false);
+  const body: DisplayPreferences = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), ...toCustomPrefs(merged) } };
+  await c.request<void>(prefsPath, { method: "POST", query, body });
+});
 
 const pulled = new Set<string>();
 
 /** Merge what other devices saved into the local copy (once per session per user). */
 async function pullFromServer(userId: string) {
-  if (pulled.has(userId)) return;
-  pulled.add(userId);
+  if (pulled.has(key(userId))) return;
+  pulled.add(key(userId));
   try {
-    const prefs = await client().request<DisplayPreferences>(prefsPath, { query: { userId, client: PREFS_CLIENT } });
+    const c = client();
+    const prefs = await c.request<DisplayPreferences>(prefsPath, { query: { userId, client: PREFS_CLIENT } });
+    if (client() !== c) return;
     const local = readWatchlist(userId);
     const merged = mergeCustomPrefs(local, prefs?.CustomPrefs);
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(userId, merged, false);
   } catch {
-    pulled.delete(userId);
+    pulled.delete(key(userId));
   }
 }
 
@@ -131,4 +127,9 @@ export function useWatchlistToggle(item: Pick<BaseItem, "Id" | "Name" | "Type"> 
     else addToWatchlist(user.Id, item);
   };
   return { on, toggle };
+}
+
+export function relinkWatchlist(id: string, from: string, to: string) {
+  const state = readWatchlist(id);
+  if (state.items[from] && !state.items[to] && !state.removed[to]) write(id, addEntry(removeEntry(state, from), to, state.items[from]));
 }

@@ -18,16 +18,11 @@ import type {
 } from "./types";
 
 // The active client. AuthProvider replaces it on sign-in, sign-out and user switch.
-let active: JellyfinClient | null = null;
-
-export function setClient(client: JellyfinClient | null) {
-  active = client;
+import { client, activateClient } from "./active";
+export { client };
+export function setClient(c: JellyfinClient | null) {
+  activateClient(c);
   libraryRoots = null;
-}
-
-export function client(): JellyfinClient {
-  if (!active) throw new Error("Jellyfin client is not initialised");
-  return active;
 }
 
 function uid(): string {
@@ -201,11 +196,6 @@ export const getLatest = (opts: { parentId?: string; includeItemTypes?: string[]
     },
   });
 
-export const getSimilar = (id: string, limit = 18) =>
-  client().request<ItemsResult>(`/Items/${id}/Similar`, {
-    query: { userId: uid(), limit, fields: CARD_FIELDS },
-  });
-
 export const getSeasons = (seriesId: string) =>
   client().request<ItemsResult>(`/Shows/${seriesId}/Seasons`, {
     // Not ChildCount: counting a long show's episodes takes the server seconds, and nothing here shows it.
@@ -265,7 +255,7 @@ function inSeasonTab(e: BaseItem, seasonId: string, number: number | undefined |
 
 export const getLocalTrailers = (id: string) => client().request<BaseItem[]>(`/Items/${id}/LocalTrailers`, { query: { userId: uid() } });
 
-/** Behind the scenes, deleted scenes, featurettes, interviews… */
+/** Behind the scenes, deleted scenes, featurettes, interviews. */
 export const getSpecialFeatures = (id: string) => client().request<BaseItem[]>(`/Items/${id}/SpecialFeatures`, { query: { userId: uid() } });
 
 /** Episodes airing soon (future premiere dates the server knows about). */
@@ -341,7 +331,7 @@ export const setPlayed = (id: string, played: boolean) =>
     query: { userId: uid() },
   });
 
-/** Your own 0–10 score, shared with other Jellyfin clients. */
+/** Your own 0-10 score, shared with other Jellyfin clients. */
 export const setUserRating = (id: string, rating: number | null) => updateUserData(id, { Rating: rating });
 
 /** Changes your watch state directly: resume point, watched, last played (downloads, Continue Watching). */

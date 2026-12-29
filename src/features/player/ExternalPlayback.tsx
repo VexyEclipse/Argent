@@ -1,3 +1,6 @@
+import { useSession } from "@/features/hub/history";
+import { useProtected } from "@/features/hub/state";
+import { episodeGap } from "./gap";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { backdropImage, logoImage } from "@/api/images";
 import { plainError } from "@/api/errors";
@@ -50,6 +53,9 @@ export function ExternalPlayback(props: {
   exit: () => void;
 }) {
   const { engine, item } = props;
+  const session = useSession(item, engine.name);
+  const hidden = useProtected(props.next);
+  const gap = episodeGap(item, props.next);
   const [stream, setStream] = useState<StreamInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
@@ -109,7 +115,7 @@ export function ExternalPlayback(props: {
         durationSeconds: duration,
         segments: p.segments,
         upNextAt: upNextAt(p.segments, duration),
-        nextTitle: p.next ? `${episodeCode(p.next)} · ${p.next.Name}` : undefined,
+        nextTitle: p.next ? `${episodeCode(p.next)} · ${gap || (hidden ? "Unwatched episode" : p.next.Name)}` : undefined,
         hasPrevious: Boolean(p.prev),
         matchFrameRate: p.matchFrameRate,
         sound: readSound(),
@@ -123,7 +129,8 @@ export function ExternalPlayback(props: {
       let creditsSkipped = false;
       const result: ExternalResult = await engine.play(request, (st) => {
         state.current = st;
-        const skip = autoSkipNow(p.segments, st.position, autoSkip, { hasNext: Boolean(p.next) && p.item.Type === "Episode", done: skipped });
+        session.current(st.position, st.paused);
+        const skip = autoSkipNow(p.segments, st.position, autoSkip, { hasNext: !gap && Boolean(p.next) && p.item.Type === "Episode", done: skipped });
         if (skip) {
           skipped.add(skip.Id);
           if (skip.Type === "Outro") {
@@ -148,7 +155,11 @@ export function ExternalPlayback(props: {
       if (cancelled) return;
       state.current = result;
       await reporter.stop();
-      logEvent("playback", `${engine.name} closed: ${result.reason}${result.error ? ` (${result.error})` : ""} at ${Math.round(result.position)}s`, result.reason === "error" ? "error" : "info");
+      logEvent(
+        "playback",
+        `${engine.name} closed: ${result.reason}${result.error ? ` (${result.error})` : ""} at ${Math.round(result.position)}s`,
+        result.reason === "error" ? "error" : "info",
+      );
       const now = latest.current;
       now.onPosition(result.position);
       if (result.interacted) writeAutoplayChain(0);
@@ -169,6 +180,10 @@ export function ExternalPlayback(props: {
           now.playItem(now.prev);
           return;
         case "ended":
+          if (gap && now.next) {
+            setStillWatching(true);
+            return;
+          }
           if (now.next && now.autoplay) {
             if (shouldAskStillWatching(readAutoplayChain(), readAskStillWatching())) {
               setStillWatching(true);
@@ -216,7 +231,7 @@ export function ExternalPlayback(props: {
           <>
             <h2>Are you still watching?</h2>
             <p>
-              Next: {episodeCode(props.next)} · {props.next.Name}
+              Next: {episodeCode(props.next)} · {gap || (hidden ? "Unwatched episode" : props.next.Name)}
             </p>
           </>
         ) : (

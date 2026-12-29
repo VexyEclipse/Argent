@@ -7,6 +7,8 @@ export interface AppConfig {
   jellyseerrUrl?: string;
   /** The web server passes /seerr/ on to Jellyseerr, so requests can be made from the page. */
   jellyseerrProxy?: boolean;
+  /** The web server answers /cast/ (server/cast-proxy.cjs), so a browser can cast through it. */
+  castProxy?: boolean;
 }
 
 const FALLBACK: AppConfig = { defaultServerUrl: "", mediaBar: {} };

@@ -21,6 +21,7 @@ const SENDER = "sender-argent";
 const SERVICE = "_googlecast._tcp.local";
 
 const events = new EventEmitter();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- protobuf CastMessage -------------------------------------------------------------
 
@@ -396,12 +397,14 @@ class Channel {
     this.apps = (status?.applications ?? []).map((a) => ({ appId: a.appId, name: a.displayName }));
     if (status?.volume) this.volume = { level: status.volume.level, muted: status.volume.muted };
     const running = this.app && (status?.applications ?? []).find((a) => a.sessionId === this.app.sessionId);
+    if (running) this.app.namespaces = (running.namespaces ?? []).map((n) => n.name);
     if (this.app && !running) this.appClosed();
     events.emit("status", this.state());
   }
 
+  /** address: this computer's own, on the device's network. */
   state() {
-    return { id: this.device.id, connected: !this.socket.destroyed, appId: this.app?.appId ?? null, volume: this.volume };
+    return { id: this.device.id, connected: !this.socket.destroyed, appId: this.app?.appId ?? null, volume: this.volume, address: this.socket.localAddress ?? null };
   }
 
   /** Starts appId if it isn't running, and joins it. */
@@ -423,7 +426,21 @@ class Channel {
     this.onStatus(status);
   }
 
-  sendApp(namespace, payload) {
+  /**
+   * Waits for the receiver app to listen on namespace. It counts as started before its page
+   * has loaded, and a message sent in between is lost. After 15 s it's sent regardless.
+   */
+  async listening(namespace) {
+    const until = Date.now() + 15_000;
+    while (this.app && !this.app.namespaces?.includes(namespace) && !this.socket.destroyed && Date.now() < until) {
+      await sleep(300);
+      // The answer updates this.app, by way of onStatus.
+      await this.request(NS.receiver, { type: "GET_STATUS" }).catch(() => {});
+    }
+  }
+
+  async sendApp(namespace, payload) {
+    await this.listening(namespace);
     if (!this.app) throw new Error("Nothing is running on the device");
     this.send(this.app.transportId, namespace, payload);
   }
@@ -460,10 +477,21 @@ class Channel {
   }
 }
 
+/** The device, looked for again when it isn't known (Argent was restarted, say). */
+async function findDevice(id) {
+  if (!devices.has(id)) {
+    scan();
+    for (let i = 0; i < 24 && !devices.has(id); i++) await sleep(250);
+  }
+  return devices.get(id);
+}
+
 async function channel(id) {
   let c = channels.get(id);
   if (c && !c.socket.destroyed) return c;
-  const device = devices.get(id);
+  const device = await findDevice(id);
+  c = channels.get(id);
+  if (c && !c.socket.destroyed) return c;
   if (!device) throw new Error("That device isn't on the network");
   c = new Channel(device);
   channels.set(id, c);
@@ -489,7 +517,7 @@ module.exports = {
   async send(id, namespace, payload, appId) {
     const c = await channel(id);
     if (!c.app && appId) await c.launch(appId);
-    c.sendApp(namespace, payload);
+    await c.sendApp(namespace, payload);
   },
   async volume(id, volume) {
     const c = await channel(id);
