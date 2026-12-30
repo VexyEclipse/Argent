@@ -1,0 +1,1773 @@
+diff --git a/docs/IMPLEMENTATION.md b/docs/IMPLEMENTATION.md
+index ec1ac28ad60dc778fa83cc8c760471f337c6268b..ff33b12a5a20f0d91b3421c98c91e20ec16ada13 100644
+--- a/docs/IMPLEMENTATION.md
++++ b/docs/IMPLEMENTATION.md
+@@ -5,8 +5,8 @@ Open **Library hub** from the account menu. From a film or show, **Franchise** s
+ ## Try it with an existing library
+ 
+ 1. Open **Library health** and choose **Check library**. Vault keeps the last successful scan. A sudden loss of five or more titles needs a matching second scan before Argent marks them unavailable. Administrators can see grouped storage paths. A missing number between episodes is a prompt to check the numbering. A previously observed episode that disappeared is reported separately. An unknown final episode is never inferred.
+-2. Open **Franchises**, select a title and add library entries. Use **Search AniList** on a selected anime to inspect related works. Verify uncertain matches, mark optional entries, split the starting series into individual seasons and move them into your preferred order. Recommended order uses known prerequisites and release dates. Curate exceptions in **My watch order**.
+-3. Open **Discover** for personalized suggestions. Save a title with **+ To Be Added** and revisit it in **To Be Added**. This list is separate from requests and your watchlist. Use **More options** for feedback, matching or calendar tracking. AniList receives the search, theme or catalogue ID. Argent ranks a page of results locally with ratings, viewing signals and feedback. Confirmed library matches are removed even when unwatched. Review possible matches separately. A related work can help with navigation but cannot stand in for an exact match.
++2. Open **Franchises** to explore groups from your library or start a watch order with a single title. Existing orders keep their saved sequence. Expand an episode count to inspect one season at a time. The Walking Dead guide marks unmatched shows separately from library entries. Use **Search AniList** on a selected anime to inspect related works. Verify uncertain matches, mark optional entries, split the starting series into individual seasons and move them into your preferred order. Recommended order uses known prerequisites and release dates. Curate exceptions in **My watch order**.
++3. Open **Discover** for personalized suggestions. Save a title with **+ To Be Added** and revisit it in **To Be Added**. This list is separate from requests and your watchlist. Use **More options** for feedback, matching or calendar tracking. AniList receives the search, theme or catalogue ID. As you scroll, Argent loads additional pages and ranks each batch locally with ratings, viewing signals and feedback. For you skips matches and uncertain suggestions, including unwatched library titles. Saved entries stay accessible even if they later join your library. A related work can help with navigation but cannot stand in for an exact match.
+ 4. Save a release to **Calendar**. Browse by month and select a day to see its shows and episodes. This combines Coming Up, reminders, dated franchise entries and saved or requested titles. Request controls use your configured Jellyseerr account. A matched title can be played from the calendar. Dates and coverage depend on the catalogue and server.
+ 5. Try **anime rated 10/10**, **anime I rated 9+ community 8+**, **anime like GATE under 30 minutes**, or **unstarted isekai complete seasons English subtitles**. The Anime filter can combine libraries. Complete seasons means no known gaps in the scan. A series matches a language when at least one episode has the track. Track filters can take time on a large library.
+ 6. Choose **Pin on Home** for a smart search. The Home editor can rename, hide, move or remove saved rows. **Play Next** adds a title to a temporary queue independent of permanent playlists.
+diff --git a/package-lock.json b/package-lock.json
+index 656109f352532d3390718fcc5b65d4be6def2a7e..956fd16840fc77029c55afde3ff52b64c0a69abc 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "argent",
+-  "version": "0.8.45",
++  "version": "0.8.46",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "argent",
+-      "version": "0.8.45",
++      "version": "0.8.46",
+       "dependencies": {
+         "electron-updater": "^6.8.11"
+       },
+diff --git a/package.json b/package.json
+index 865893e44ca7ca5abd6394a765a48551de158c00..43c08079e427a65910763c306ab191d4bdbe5083 100644
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "argent",
+   "private": true,
+-  "version": "0.8.45",
++  "version": "0.8.46",
+   "description": "A premium, cinematic media frontend.",
+   "type": "module",
+   "scripts": {
+diff --git a/scripts/verify-workflows.cjs b/scripts/verify-workflows.cjs
+index 6a2d70d6099fbeb05c760a3d20c5b83904be9b91..f722c903250ac375dcaac9be41852385608d5fec 100644
+--- a/scripts/verify-workflows.cjs
++++ b/scripts/verify-workflows.cjs
+@@ -21,6 +21,11 @@ const assert = require("node:assert/strict");
+       "Pine Island",
+       "Blue Echo",
+       "The Long Way",
++      "Dragon Ball",
++      "Dragon Ball Z",
++      "The Walking Dead",
++      "Fear the Walking Dead",
++      "The Walking Dead: Dead City",
+     ].map((Name, i) => ({
+       Id: "a" + i,
+       Name,
+@@ -165,10 +170,23 @@ const assert = require("node:assert/strict");
+             status: "FINISHED",
+             startDate: { year: 2010, month: 12, day: 11 },
+           });
++          const vars = req.postDataJSON().variables;
++          const media = [{ ...node(1, "GATE"), relations: { edges: [{ relationType: "SEQUEL", node: node(3, "Future World") }] } }, node(2, "First World")];
+           const data = {
+             data: {
+               Page: {
+-                media: [{ ...node(1, "GATE"), relations: { edges: [{ relationType: "SEQUEL", node: node(3, "Future World") }] } }, node(2, "First World")],
++                pageInfo: { hasNextPage: vars.page === 1 },
++                media: vars.n
++                  ? [
++                      ...media,
++                      { ...node(5, "Ambiguous Pick"), relations: { edges: [{ relationType: "PREQUEL", node: node(1, "GATE") }] } },
++                      ...Array.from({ length: 28 }, (_, i) =>
++                        node(40 + i, (i % 2 ? "Short " : "An especially long title to test wrapping across multiple lines ") + i),
++                      ),
++                    ]
++                  : vars.page && !vars.text && !vars.id
++                    ? [node(2, "First World"), node(200 + vars.page, "More ideas " + vars.page)]
++                    : media,
+               },
+             },
+           };
+@@ -323,7 +341,15 @@ const assert = require("node:assert/strict");
+           console.log(platform, "OK", word);
+         };
+         try {
++          await go("/hub?id=a16");
++          await check("3 of 7 shows in library");
++          assert.equal(await page.locator(".story-grid .story").count(), 7);
++          await go("/hub?id=a14");
++          await check("Dragon Ball Z");
+           await go("/hub?id=a0");
++          await page.locator(".season-toggle").first().click();
++          await check("Season 1 · 4 episodes");
++          await check("Check numbering · S1 E04");
+           await btn("Save franchise").click();
+           await check("Saved");
+           await btn("Search AniList").click();
+@@ -343,8 +369,26 @@ const assert = require("node:assert/strict");
+ 
+           await check("First World");
+           const list = await page.locator(".discovery").innerText();
+-          if (list.includes("GATE")) throw Error("owned work shown");
+-          console.log("Owned title filtered");
++          if (list.includes("GATE") || list.includes("Ambiguous Pick")) throw Error("owned or uncertain work shown");
++          assert.equal(await page.getByText("Check matches", { exact: true }).count(), 0);
++          const offsets = await page.locator(".suggestion").evaluateAll((cards) => {
++            const rows = new Map();
++            for (const card of cards) {
++              const y = card.getBoundingClientRect().top;
++              const pos = card.querySelector(".add-choice").getBoundingClientRect().top;
++              if (!rows.has(y)) rows.set(y, []);
++              rows.get(y).push(pos);
++            }
++            return Array.from(rows.values(), (positions) => Math.max(...positions) - Math.min(...positions));
++          });
++          assert.ok(offsets.length > 1 && offsets.every((diff) => diff < 1));
++          for (const n of [1, 2]) {
++            await page.locator(".feed-end").evaluate((el) => el.scrollIntoView());
++            await check("More ideas " + n);
++          }
++          await check("You’ve reached the end");
++          assert.equal(await page.locator(".discovery .poster-link").getByText("First World", { exact: true }).count(), 1);
++          console.log("Owned title filtered, aligned buttons and pagination verified");
+           await btn("+ To Be Added").first().click();
+           await go("/hub/discover");
+           await btn("To Be Added · 1").click();
+diff --git a/src/components/MediaCard.tsx b/src/components/MediaCard.tsx
+index 8f39a4382f68109e439dbf447d2324385124b3dc..8aa405f0d5b89a60e70262fd1c002d4463d00a3b 100644
+--- a/src/components/MediaCard.tsx
++++ b/src/components/MediaCard.tsx
+@@ -287,7 +287,22 @@ export const MediaCard = memo(function MediaCard({
+       onTouchEnd={endPress}
+       onTouchCancel={endPress}
+     >
+-      <Link to={to} className="card__link" title={previews && platform === "desktop" ? undefined : shown.Name} aria-pressed={selecting ? selected : undefined}>
++      <Link
++        to={to}
++        className="card__link"
++        title={previews && platform === "desktop" ? undefined : shown.Name}
++        aria-label={[
++          title,
++          sub,
++          caption,
++          played ? "Watched" : unplayed ? unplayed + " unwatched" : "",
++          score ? "Rated " + score + " out of 10" : "",
++          progress > 0 && progress < 100 ? Math.round(progress) + "% watched" : "",
++        ]
++          .filter(Boolean)
++          .join(" · ")}
++        aria-pressed={selecting ? selected : undefined}
++      >
+         <div className="card__media">
+           {selecting && (
+             <span className="card__select" aria-hidden="true">
+diff --git a/src/features/hub/Discover.tsx b/src/features/hub/Discover.tsx
+index 292cb0b20819ba943c6942f2b47bde76348351d5..f90b026943e20efefbea628ff4caff10ee4cf3ae 100644
+--- a/src/features/hub/Discover.tsx
++++ b/src/features/hub/Discover.tsx
+@@ -1,45 +1,57 @@
+-import { useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
++import { useEffect, useRef, useMemo, useState, useSyncExternalStore, type ReactNode, type ComponentType } from "react";
+ import { Link } from "react-router";
+-import { useQuery } from "@tanstack/react-query";
++import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
+ import { useAuth } from "@/auth/AuthProvider";
+ import type { IndexEntry } from "@/api/libraryIndex";
+ import { libraryQuery } from "@/features/recommendations/data";
+-import { useRecommendations } from "@/features/recommendations/useRecommendations";
+ import { readRatings, subscribeRatings } from "@/features/ratings/store";
+ import { ExternalSheet } from "@/features/trending/ExternalCard";
+-import { getTrending, keyPrint, useTmdbKey } from "@/features/trending/store";
++import { popularPage, getTrending, keyPrint, useTmdbKey } from "@/features/trending/store";
+ import type { TrendEntry, TrendKind } from "@/features/trending/logic";
+-import { catalogue, matches, taste } from "./catalogue";
++import { cataloguePage, matches, taste } from "./catalogue";
+ import { additions, links, muted, plans, reactions, reactKinds } from "./state";
+ import { Art } from "./Presentation";
+ import type { MatchProps } from "./Hub";
+ 
+-function useFeed(kind: TrendKind, key: string) {
+-  return useQuery({
+-    queryKey: ["trending", kind, kind === "anime" ? "" : keyPrint(key)],
+-    queryFn: () => getTrending(kind, key),
+-    enabled: kind === "anime" || !!key,
++type Batch = { entries: TrendEntry[]; more: boolean };
++function useFeed(kind: TrendKind, key: string, theme: string, enabled: boolean) {
++  const credential = kind === "anime" ? "" : keyPrint(key);
++  return useInfiniteQuery({
++    queryKey: ["hub", "for-you", kind, credential, theme],
++    initialPageParam: theme ? 1 : 0,
++    queryFn: async ({ pageParam, signal }): Promise<Batch> => {
++      if (!pageParam) return { entries: await getTrending(kind, key), more: true };
++      if (kind === "anime") return cataloguePage({ page: pageParam, tag: theme === "All" ? undefined : theme || undefined }, signal);
++      return popularPage(kind, key, pageParam, signal);
++    },
++    getNextPageParam: (last, pages, n) => {
++      if (!last.more) return undefined;
++      // Guard against a catalogue returning the same page indefinitely.
++      if (
++        n > 1 &&
++        last.entries.map((e) => e.key).join() ===
++          pages
++            .at(-2)
++            ?.entries.map((e) => e.key)
++            .join()
++      )
++        return undefined;
++      return n + 1;
++    },
++    enabled,
+     staleTime: 3600000,
+     retry: false,
++    refetchOnWindowFocus: false,
+   });
+ }
+ 
+-function InLibrary() {
+-  const picks = useRecommendations();
+-  const titles = picks.data?.recommended ?? [];
+-  if (!titles.length) return null;
++function MoreOptions({ children }: { children: ReactNode }) {
++  const [open, setOpen] = useState(false);
+   return (
+-    <section>
+-      <h2>Ready to watch in your library</h2>
+-      <div className="poster-grid">
+-        {titles.slice(0, 12).map(({ item }) => (
+-          <Link key={item.Id} to={"/details/" + item.Id} className="poster-link">
+-            <Art id={item.Id} name={item.Name} />
+-            <strong>{item.Name}</strong>
+-          </Link>
+-        ))}
+-      </div>
+-    </section>
++    <details className="more-actions" onToggle={(e) => setOpen(e.currentTarget.open)}>
++      <summary tabIndex={0}>More options</summary>
++      {open && children}
++    </details>
+   );
+ }
+ 
+@@ -54,45 +66,61 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+   const library = useQuery(libraryQuery(id));
+   const [view, setView] = useState("For you");
+   const [tag, setTag] = useState("");
+-  const [page, setPage] = useState(0);
++
+   const [open, show] = useState<TrendEntry>();
+   const [filter, setFilter] = useState("");
+   const [originals, setOriginals] = useState(false);
+-  const anime = useFeed("anime", "");
+-  const movies = useFeed("movies", key);
+-  const series = useFeed("series", key);
+-  const feeds = key ? [anime, movies, series] : [anime];
+-  const more = useQuery({
+-    queryKey: ["hub", "browse", tag, page],
+-    queryFn: ({ signal }) => catalogue({ page, tag: tag || undefined }, signal),
+-    enabled: page > 0,
+-    retry: false,
+-    staleTime: 3600000,
+-  });
++  const adding = view === "To Be Added";
++  const include = (kind: string) => !adding && (!filter || filter === kind) && (kind === "anime" || (!!key && !tag));
++  const anime = useFeed("anime", "", tag, include("anime"));
++  const movies = useFeed("movies", key, "", include("movies"));
++  const series = useFeed("series", key, "", include("series"));
++  const feeds = [anime, movies, series].filter((q) => q.isEnabled);
++  const pending = feeds.some((q) => q.isFetching);
++  const failed = feeds.filter((q) => q.isError);
++  const more = feeds.some((q) => q.hasNextPage && !q.isError);
++  const load = () => {
++    for (const q of feeds) if (q.hasNextPage && !q.isFetching && !q.isError) void q.fetchNextPage({ cancelRefetch: false });
++  };
++  const end = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    const target = end.current;
++    if (!target || !more || pending || adding || open || typeof IntersectionObserver === "undefined") return;
++    const observer = new IntersectionObserver(
++      ([entry]) => {
++        if (entry.isIntersecting) load();
++      },
++      { rootMargin: "600px 0px" },
++    );
++    observer.observe(target);
++    return () => observer.disconnect();
++  }, [more, pending, adding, open, anime.data, movies.data, series.data, filter, tag, key]);
+   const lookup = useMemo(() => matches(index, owned), [index, owned]);
+   const rank = useMemo(() => taste(library.data ?? [], scores, votes), [library.data, scores, votes]);
+-  const results = useMemo(() => {
+-    const incoming: TrendEntry[] = page ? (more.data ?? []) : [...(anime.data ?? []), ...(key ? (movies.data ?? []) : []), ...(key ? (series.data ?? []) : [])];
+-    const distinct = new Map<string, TrendEntry>();
+-    for (const e of incoming) {
+-      if (muted(votes[e.key]) || (originals && e.related.anilist.length)) continue;
+-      const k = e.format + "|" + e.year + "|" + e.title.toLowerCase();
+-      if (!distinct.has(k)) distinct.set(k, e);
++  const queue = useMemo(() => Object.values(saved).sort((a, b) => b.at - a.at), [saved]);
++  const list = useMemo(() => {
++    const describe = (e: TrendEntry) => ({ e, ...lookup(e), ...rank(e) });
++    if (adding) return queue.filter(({ entry }) => !filter || entry.kind === filter).map(({ entry }) => describe(entry));
++    const sources = feeds.map((q) => q.data?.pages ?? []);
++    const rows: ReturnType<typeof describe>[] = [];
++    const ids = new Set<string>(),
++      names = new Set<string>();
++    // Rank within each batch so appending more picks never moves earlier cards.
++    for (let i = 0; i < Math.max(0, ...sources.map((s) => s.length)); i++) {
++      const batch: typeof rows = [];
++      for (const source of sources)
++        for (const e of source[i]?.entries ?? []) {
++          const name = e.format + "|" + e.year + "|" + e.title.toLowerCase();
++          if (ids.has(e.key) || names.has(name) || muted(votes[e.key]) || (originals && e.related.anilist.length)) continue;
++          ids.add(e.key);
++          names.add(name);
++          const info = describe(e);
++          if (!info.id && !info.uncertain) batch.push(info);
++        }
++      rows.push(...batch.sort((a, b) => b.score - a.score));
+     }
+-    return [...distinct.values()]
+-      .map((e) => ({ e, ...lookup(e), ...rank(e) }))
+-      .filter((v) => !v.id)
+-      .sort((a, b) => b.score - a.score);
+-  }, [page, more.data, anime.data, movies.data, series.data, key, votes, originals, lookup, rank]);
+-  const adding = view === "To Be Added";
+-  const uncertain = results.filter((v) => v.uncertain).length;
+-  const queue = Object.values(saved).sort((a, b) => b.at - a.at);
+-  const list = (
+-    adding ? queue.map(({ entry: e }) => ({ e, ...lookup(e), ...rank(e) })) : results.filter((v) => !!v.uncertain === (view === "Check matches"))
+-  ).filter(({ e }) => !filter || e.kind === filter);
+-  const queries = page ? [more] : feeds;
+-  const pending = queries.some((q) => q.isFetching);
+-  const failed = queries.some((q) => q.isError);
++    return rows;
++  }, [adding, queue, filter, tag, key, anime.data, movies.data, series.data, votes, originals, lookup, rank]);
+   const toggle = (e: TrendEntry) => (saved[e.key] ? additions.remove(id, e.key) : additions.set(id, e.key, { entry: e, date: e.date, at: Date.now() }));
+   function change(v: string) {
+     setView(v);
+@@ -101,13 +129,13 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+   return (
+     <>
+       <div className="studio-actions shelf-tools">
+-        {["For you", "To Be Added", ...(uncertain || view === "Check matches" ? ["Check matches"] : [])].map((v) => (
++        {["For you", "To Be Added"].map((v) => (
+           <button key={v} className="chip" aria-pressed={view === v} onClick={() => change(v)}>
+             {v}
+-            {v === "To Be Added" ? " · " + queue.length : v === "Check matches" ? " · " + uncertain : ""}
++            {v === "To Be Added" ? " · " + queue.length : ""}
+           </button>
+         ))}
+-        {(!page || adding) && (key || adding) && (
++        {(!tag || adding) && (key || adding) && (
+           <select className="select select--compact" value={filter} aria-label="Media type" onChange={(ev) => setFilter(ev.target.value)}>
+             <option value="">All media</option>
+             <option value="anime">Anime</option>
+@@ -120,15 +148,14 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+             <select
+               aria-label="Anime theme"
+               className="select select--compact"
+-              value={page ? tag || "All" : "Trending"}
++              value={tag}
+               onChange={(ev) => {
+                 const v = ev.target.value;
+-                setTag(v === "All" || v === "Trending" ? "" : v);
+-                setPage(v === "Trending" ? 0 : 1);
++                setTag(v);
+                 change("For you");
+               }}
+             >
+-              <option value="Trending">Trending</option>
++              <option value="">All themes</option>
+               <option value="All">Popular anime</option>
+               {["Isekai", "Reincarnation", "Time Travel", "Magic", "Video Games"].map((t) => (
+                 <option key={t}>{t}</option>
+@@ -140,31 +167,10 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+           </>
+         )}
+       </div>
+-      {!adding && failed && (
+-        <button
+-          className="chip"
+-          onClick={() =>
+-            queries.forEach((q) => {
+-              if (q.isError) void q.refetch();
+-            })
+-          }
+-        >
+-          Some suggestions are unavailable · Retry
+-        </button>
+-      )}
+-      {!adding && !list.length && pending && <p role="status">Finding titles for you…</p>}
+-      {!list.length && (adding || !pending) && (
++      {!list.length && (adding || (!pending && !more && !failed.length)) && (
+         <div className="quiet-state">
+-          <strong>
+-            {filter
+-              ? "No titles in this category"
+-              : adding
+-                ? "Your list is empty"
+-                : view === "Check matches"
+-                  ? "No matches need review"
+-                  : "No new titles in this selection"}
+-          </strong>
+-          <p>{adding ? "Save titles from For you to keep track of what to add next." : "Try a different theme or browse another page."}</p>
++          <strong>{filter ? "No titles in this category" : adding ? "Your list is empty" : "No new titles in this selection"}</strong>
++          <p>{adding ? "Save titles from For you to keep track of what to add next." : "Try another theme or include sequels."}</p>
+           {adding && (
+             <button className="chip" onClick={() => change("For you")}>
+               Explore suggestions
+@@ -172,28 +178,32 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+           )}
+         </div>
+       )}
+-      <div className="poster-grid discovery" data-nav-row>
++      <div className="poster-grid discovery">
+         {list.map(({ e, id: local, why, related, uncertain }) => {
+           const inList = !!saved[e.key];
+           return (
+             <article className="suggestion" key={e.key}>
+-              <button className="poster-link" onClick={() => show(e)}>
++              <button className="poster-link" title={e.title} onClick={() => show(e)}>
+                 <Art url={e.poster ?? e.backdrop} name={e.title} />
+                 {e.score != null && <span className="poster-score">★ {e.score.toFixed(1)}</span>}
+                 <strong>{e.title}</strong>
+               </button>
+-              <small>{[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Film" : "Series", e.genres[0]].filter(Boolean).join(" · ")}</small>
+-              <small className="why">{local ? "Now in your library" : why}</small>
+-              {local && (
+-                <Link className="chip" to={"/details/" + local}>
+-                  Open title
+-                </Link>
+-              )}
++              <small className="suggestion-meta">
++                {[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Film" : "Series", e.genres[0]].filter(Boolean).join(" · ")}
++              </small>
++              <small className="why">
++                {local ? (
++                  <Link className="link-button" to={"/details/" + local}>
++                    Open in library
++                  </Link>
++                ) : (
++                  why
++                )}
++              </small>
+               <button className="chip add-choice" aria-pressed={inList} onClick={() => toggle(e)}>
+                 {inList ? (adding ? "Remove from list" : "✓ Added") : "+ To Be Added"}
+               </button>
+-              <details className="more-actions">
+-                <summary tabIndex={0}>More options</summary>
++              <MoreOptions>
+                 <button className="chip" disabled={!!followed[e.key]} onClick={() => plans.set(id, e.key, { entry: e, date: e.date, state: "Saved" })}>
+                   {followed[e.key]?.state ?? "+ Calendar"}
+                 </button>
+@@ -217,38 +227,30 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
+                     Related library title
+                   </Link>
+                 )}
+-                <Match entry={e} index={index} related={!!uncertain} linked={index.find((i) => i.id === (local ?? related))} />
+-              </details>
++                <Match entry={e} index={index} related={!!uncertain} linked={local || related ? index.find((i) => i.id === (local ?? related)) : undefined} />
++              </MoreOptions>
+             </article>
+           );
+         })}
+       </div>
+-      {!adding && !filter && (
+-        <div className="studio-actions">
+-          {page > 0 && (
+-            <button
+-              className="chip"
+-              onClick={() => {
+-                setPage(page - 1);
+-                change("For you");
+-              }}
+-            >
+-              {page === 1 ? "Back to trending" : "Previous"}
++      {!adding && (
++        <div className="feed-end" ref={end}>
++          {!!failed.length && (
++            <button className="chip" onClick={() => failed.forEach((q) => (q.isFetchNextPageError ? void q.fetchNextPage() : void q.refetch()))}>
++              Some suggestions are unavailable · Retry
+             </button>
+           )}
+-          <button
+-            className="chip"
+-            disabled={!!page && (more.isFetching || more.data?.length === 0)}
+-            onClick={() => {
+-              setPage(page + 1);
+-              change("For you");
+-            }}
+-          >
+-            {page ? "Next page" : "Explore more anime"}
+-          </button>
++          {pending ? (
++            <span role="status">{list.length ? "Loading more suggestions…" : "Finding titles for you…"}</span>
++          ) : more ? (
++            <button className="chip" onClick={load}>
++              Load more
++            </button>
++          ) : !failed.length && !!list.length ? (
++            <span role="status">You’ve reached the end</span>
++          ) : null}
+         </div>
+       )}
+-      {!adding && !pending && !list.length && !filter && view === "For you" && <InLibrary />}
+       {open && <ExternalSheet entry={open} onClose={() => show(undefined)} />}
+     </>
+   );
+diff --git a/src/features/hub/FranchiseDetails.tsx b/src/features/hub/FranchiseDetails.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d082c22bacaf6f2b6bf11b9c6177955ff3368c1
+--- /dev/null
++++ b/src/features/hub/FranchiseDetails.tsx
+@@ -0,0 +1,213 @@
++import { useMemo, useState } from "react";
++import { useQuery } from "@tanstack/react-query";
++import { Link } from "react-router";
++import { getEpisodes } from "@/api/jellyfin";
++import type { IndexEntry } from "@/api/libraryIndex";
++import { seasonLabel, type VaultEntry } from "@/features/vault/logic";
++import { gaps } from "@/features/vault/inventory";
++import { Art, Meter, useLibraryItems } from "./Presentation";
++import { counted, seasonStats, walkingDead, stories, webSeries, hasStory } from "./franchises";
++
++type RelatedProps = { name: string; items: IndexEntry[]; included: Set<string>; add: (items: IndexEntry[]) => void };
++export function FranchiseGuide({ name, items, included, add }: RelatedProps) {
++  const known = name === walkingDead;
++  const guide = known ? stories.map((s) => ({ ...s, item: items.find((i) => hasStory(i, s.title)) })) : [];
++  const missing = guide.filter((s) => !s.item);
++  const local = items.filter((i) => !included.has(i.id));
++  const other = items.filter((i) => !guide.some((s) => s.item?.id === i.id));
++  if (!known && !local.length) return null;
++  return (
++    <section className="franchise-guide">
++      <div className="studio-actions">
++        <h2>{known ? "Series guide" : "Also in your library"}</h2>
++        {known && (
++          <small>
++            {guide.length - missing.length} of {guide.length} shows in library
++          </small>
++        )}
++        {!!local.length && (
++          <button className="chip" onClick={() => add(local)}>
++            Add {local.length} to watch order
++          </button>
++        )}
++      </div>
++      {known && (
++        <div className="story-grid">
++          {guide.map(({ title, year, role, item }) => {
++            const body = (
++              <>
++                <Art id={item?.id} name={title} />
++                <div>
++                  <small>
++                    {year} · {role}
++                  </small>
++                  <strong>{title}</strong>
++                  <small className={item ? "story-owned" : ""}>{!item ? "Not matched" : included.has(item.id) ? "In watch order" : "In library"}</small>
++                </div>
++              </>
++            );
++            return item ? (
++              <Link key={title} className="story" to={"/details/" + item.id}>
++                {body}
++              </Link>
++            ) : (
++              <div className="story" key={title}>
++                {body}
++              </div>
++            );
++          })}
++        </div>
++      )}
++      {known && (
++        <details className="web-series">
++          <summary tabIndex={0}>Web series · {webSeries.length}</summary>
++          <div className="short-guide">
++            {webSeries.map(([title, year]) => (
++              <div key={title}>
++                <small>{year}</small>
++                {title}
++              </div>
++            ))}
++          </div>
++          <small>Shorts may be filed under Specials on your server.</small>
++        </details>
++      )}
++      {!!local.length && (
++        <div className="studio-actions">
++          {local.map((i) => (
++            <button key={i.id} className="chip" onClick={() => add([i])}>
++              + {i.name}
++            </button>
++          ))}
++        </div>
++      )}
++      {known && !!other.length && <small>{counted(other.length, "additional title")} found in this collection.</small>}
++    </section>
++  );
++}
++
++export function Seasons({ id, record, season, expected }: { id: string; record?: VaultEntry; season?: number; expected?: number }) {
++  const item = useLibraryItems().get(id);
++  const [expanded, setExpanded] = useState(false);
++  const [choice, choose] = useState<string>();
++  const [limit, show] = useState(48);
++  const query = useQuery({ queryKey: ["hub", "seasons", id], queryFn: () => getEpisodes(id), enabled: expanded, staleTime: 60000 });
++  const summary = useMemo(() => (query.data ? seasonStats(id, query.data.Items) : undefined), [id, query.data]);
++  const inventory = summary?.inventory ?? record?.inventory;
++  const counts = summary?.perSeason ?? record?.perSeason ?? Object.fromEntries(Object.entries(inventory ?? {}).map(([k, nums]) => [k, nums.length]));
++  const keys = Object.keys(counts)
++    .filter((k) => season === undefined || season === Number(k))
++    .sort((a, b) => (+a || Infinity) - (+b || Infinity));
++  const selected = choice && keys.includes(choice) ? choice : keys[0];
++  const total = keys.length
++    ? keys.reduce((sum, key) => sum + counts[key], 0)
++    : season === undefined
++      ? (record?.episodes ?? item?.RecursiveItemCount)
++      : undefined;
++  const watched = season === undefined ? (summary?.watched ?? record?.watched) : summary ? (summary.playedBySeason[String(season)] ?? 0) : undefined;
++  const regular = keys.filter((k) => k !== "0").length;
++  const seasonCount = keys.length ? regular : (record?.seasons ?? item?.ChildCount);
++  const title = [
++    season === undefined && seasonCount ? counted(seasonCount, "season") : null,
++    season === undefined && keys.includes("0") ? "Specials" : null,
++    total != null ? counted(total, "episode") : null,
++    watched != null ? watched + " watched" : null,
++  ]
++    .filter(Boolean)
++    .join(" · ");
++  const numbers = inventory?.[selected] ?? [];
++  const played = new Set(summary?.played[selected]);
++  const issues = (key: string) => gaps({ [key]: inventory?.[key] ?? [] }, { [key]: record?.prior?.[key] ?? [] });
++  const warnings = keys.filter((k) => {
++    const gaps = issues(k);
++    return gaps.possible.length || gaps.lost.length;
++  });
++  const current = selected ? issues(selected) : undefined;
++  return (
++    <div className="season-report">
++      <button className="season-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
++        <span>{title || "View seasons & episodes"}</span>
++        {!!warnings.length && <span className="gap-badge">{warnings.length} to check</span>}
++        <span aria-hidden="true">{expanded ? "−" : "+"}</span>
++      </button>
++      {total != null && watched != null && <Meter value={watched} total={total} label={watched + " of " + total + " watched"} />}
++      {expanded && (
++        <div className="season-body">
++          {query.isFetching && <small role="status">Loading episode details…</small>}
++          {query.isError && (
++            <button className="chip" onClick={() => void query.refetch()}>
++              Couldn’t load current episodes · Retry
++            </button>
++          )}
++          {!selected && !query.isFetching && !query.isError && <small>No episodes available.</small>}
++          {keys.length > 1 && (
++            <select
++              className={"select season-picker" + (keys.length <= 12 ? " compact-only" : "")}
++              aria-label="Choose season"
++              value={selected}
++              onChange={(e) => {
++                choose(e.target.value);
++                show(48);
++              }}
++            >
++              {keys.map((k) => (
++                <option key={k} value={k}>
++                  {seasonLabel(k)} · {summary ? (summary.playedBySeason[k] ?? 0) + " / " + counts[k] + " watched" : counted(counts[k], "episode")}
++                  {warnings.includes(k) ? " · Check gaps" : ""}
++                </option>
++              ))}
++            </select>
++          )}
++          {keys.length > 1 && keys.length <= 12 && (
++            <div className="season-choices">
++              {keys.map((k) => (
++                <button
++                  key={k}
++                  aria-pressed={k === selected}
++                  onClick={() => {
++                    choose(k);
++                    show(48);
++                  }}
++                >
++                  <strong>{seasonLabel(k)}</strong>
++                  <small>{summary ? (summary.playedBySeason[k] ?? 0) + " / " + counts[k] + " watched" : counted(counts[k], "episode")}</small>
++                  {warnings.includes(k) && <small className="gap-badge">Check gaps</small>}
++                </button>
++              ))}
++            </div>
++          )}
++          {selected && (
++            <>
++              <strong>
++                {seasonLabel(selected)} · {counted(counts[selected], "episode")}
++              </strong>
++              {!!current?.lost.length && <small>Previously available · {current.lost.join(", ")}</small>}
++              {!!current?.possible.length && <small>Check numbering · {current.possible.join(", ")}</small>}
++              {expected != null && regular === 1 && selected !== "0" && expected > counts[selected] && (
++                <small>Catalogue lists {expected} episodes · verify numbering</small>
++              )}
++              {!!numbers.length && (
++                <>
++                  <div className="episode-tiles">
++                    {numbers.slice(0, limit).map((n) => (
++                      <span key={n} className={played.has(n) ? "is-watched" : ""} aria-label={"Episode " + n + (played.has(n) ? ", watched" : "")}>
++                        {played.has(n) ? "✓ " : ""}
++                        {n}
++                      </span>
++                    ))}
++                  </div>
++                  {numbers.length > limit && (
++                    <button className="chip" onClick={() => show(limit + 48)}>
++                      Show more episodes · {numbers.length - limit} left
++                    </button>
++                  )}
++                  <small>{summary ? "✓ Watched · " : ""}Only numbered episodes in your library are shown.</small>
++                </>
++              )}
++            </>
++          )}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/src/features/hub/Hub.tsx b/src/features/hub/Hub.tsx
+index 14c235084410f441b63524820e2bb7ef40f7ce10..99f9a2f98aacb5c7f71998039aca76aa283129f9 100644
+--- a/src/features/hub/Hub.tsx
++++ b/src/features/hub/Hub.tsx
+@@ -3,13 +3,14 @@ import { Link, useParams, useSearchParams } from "react-router";
+ import { useQuery } from "@tanstack/react-query";
+ import { useAuth } from "@/auth/AuthProvider";
+ import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
+-import { normaliseTitle, baseTitle } from "@/api/titles";
++import { normaliseTitle } from "@/api/titles";
+ import { getEpisodes, getItemFull } from "@/api/jellyfin";
+-import { Art, ArtProvider, Spotlight, Meter } from "./Presentation";
++import { Art, ArtProvider, Spotlight, Meter, useLibraryItems } from "./Presentation";
+ import { Discover } from "./Discover";
+ import { Calendar } from "./Calendar";
+ import { useVault } from "@/features/vault/store";
+-import { gaps, inventoryLabel } from "@/features/vault/inventory";
++import { franchiseGroups, counted } from "./franchises";
++import { FranchiseGuide, Seasons } from "./FranchiseDetails";
+ import { RequestTitle } from "@/features/requests/RequestTitle";
+ import { matchEvidence, type TrendEntry } from "@/features/trending/logic";
+ import { options, families, links, useQueue, type Family, type Part } from "./state";
+@@ -131,10 +132,17 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+   const [params, set] = useSearchParams();
+   const selected = params.get("id") ?? "";
+   const lists = families.use();
++  const library = useLibraryItems();
+   const id = useId();
+   const vault = useVault();
+   const selectedItem = index.find((i) => i.id === selected);
+-  const family = lists[selected];
++  const groups = useMemo(() => franchiseGroups(index), [index]);
++  const group = groups.get(selected);
++  const familyKey = lists[selected] ? selected : (group?.items.find((i) => lists[i.id])?.id ?? selected);
++  const family = lists[familyKey];
++  const [shown, showMore] = useState(12);
++  const items = group?.items ?? (selectedItem ? [selectedItem] : []);
++  const groupName = group?.name ?? selectedItem?.name;
+   const [term, search] = useState(index.find((i) => i.id === selected)?.name ?? "");
+   const [onlyMissing, filter] = useState(false);
+   const [mode, sort] = useState("custom");
+@@ -168,10 +176,12 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+   });
+   const episodes = (selectedSeries.data?.Items ?? []).filter((ep) => ep.LocationType !== "Virtual");
+   const seasonNumbers = [...new Set(episodes.map((e) => e.ParentIndexNumber ?? 1))].sort((a, b) => a - b);
+-  const active = family ?? (selectedItem ? { name: selectedItem.name, parts: [localPart(selectedItem)] } : undefined);
+-  const save = (value: Family) => families.set(id, selected, value);
++  const active = family ?? (selectedItem ? { name: groupName!, parts: items.map(localPart) } : undefined);
++  const save = (value: Family) => families.set(id, familyKey, value);
+   function open(key: string) {
+-    set({ id: key });
++    set(key ? { id: key } : {});
++    hide(false);
++    window.scrollTo(0, 0);
+     setRemote(undefined);
+     setLook("");
+     search(index.find((i) => i.id === key)?.name ?? lists[key]?.name ?? "");
+@@ -179,24 +189,25 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+   }
+   if (!active) {
+     const saved = Object.entries(lists).filter(([, f]) => !onlyMissing || f.parts.some((p) => p.entry?.format === "movie" && !lookup(p.entry).id));
++    const grouped = [...new Set(groups.values())].filter((g) => !g.items.some((i) => lists[i.id])).sort((a, b) => b.items.length - a.items.length);
+     const picks = index
+-      .filter((i) => i.type === "Series" && !lists[i.id])
++      .filter((i) => i.type === "Series" && !lists[i.id] && !groups.has(i.id))
+       .sort((a, b) => (entries.get(b.id)?.seasons ?? 0) - (entries.get(a.id)?.seasons ?? 0))
+       .slice(0, 18);
+     const lead = saved[0];
+-    const hero = lead?.[0] ?? picks[0]?.id ?? index[0]?.id;
+-    const name = lead?.[1].name ?? picks[0]?.name ?? index[0]?.name ?? "";
++    const hero = lead?.[0] ?? grouped[0]?.items[0].id ?? picks[0]?.id ?? index[0]?.id;
++    const name = lead?.[1].name ?? grouped[0]?.name ?? picks[0]?.name ?? index[0]?.name ?? "";
+     return (
+       <>
+         <Spotlight id={hero} name={name}>
+-          <div className="eyebrow">{lead ? "Your watch order" : "Build a watch order"}</div>
++          <div className="eyebrow">{lead ? "Your watch order" : grouped.length ? "In your library" : "Build a watch order"}</div>
+           <h2>{name || "Start a franchise"}</h2>
+           <p>
+             {lead ? lead[1].parts.length + " entries in your watch order" : "Bring seasons, films and specials together in the order you want to watch them."}
+           </p>
+           {hero && (
+             <button className="chip is-active" onClick={() => open(hero)}>
+-              {lead ? "Open franchise" : "Start with this title"}
++              {lead || grouped.length ? "Open franchise" : "Start with this title"}
+             </button>
+           )}
+         </Spotlight>
+@@ -225,6 +236,32 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+             );
+           })}
+         </div>
++        {!!grouped.length && (
++          <>
++            <h2>Franchises in your library</h2>
++            <div className="family-grid">
++              {grouped.slice(0, shown).map((g) => {
++                const first = g.items[0];
++                const series = g.items.filter((i) => i.type === "Series").length;
++                const films = g.items.length - series;
++                return (
++                  <button key={first.id} className="family-card" onClick={() => open(first.id)}>
++                    <Art id={first.id} name={g.name} wide />
++                    <span>
++                      <strong>{g.name}</strong>
++                      <small>{[series ? series + " series" : null, films ? counted(films, "film") : null].filter(Boolean).join(" · ")}</small>
++                    </span>
++                  </button>
++                );
++              })}
++            </div>
++            {shown < grouped.length && (
++              <button className="chip" onClick={() => showMore(shown + 12)}>
++                Show more franchises · {grouped.length - shown} left
++              </button>
++            )}
++          </>
++        )}
+         {!!picks.length && (
+           <>
+             <h2>From your collection</h2>
+@@ -272,7 +309,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+         season,
+         optional: season === 0,
+         key: "season:" + selected + ":" + season,
+-        title: active!.name + (season === 0 ? " · Specials" : " · Season " + season),
++        title: selectedItem!.name + (season === 0 ? " · Specials" : " · Season " + season),
+         type: "Season",
+         date,
+         year: date ? Number(date.slice(0, 4)) : selectedItem?.year,
+@@ -305,13 +342,11 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+   const seasonEpisodes = (p: Part) => (p.id !== selected ? [] : episodes.filter((e) => p.season === undefined || (e.ParentIndexNumber ?? 1) === p.season));
+   const seasonPlayed = (p: Part) => {
+     const local = seasonEpisodes(p);
+-    return local.length ? local.every((e) => e.UserData?.Played) : !!p.id && !!entries.get(p.id)?.played;
++    return local.length ? local.every((e) => e.UserData?.Played) : !!p.id && !!(library.get(p.id)?.UserData?.Played ?? entries.get(p.id)?.played);
+   };
+   const resume = visible.find((p) => !p.optional && !seasonPlayed(p));
+   const target = resume?.season !== undefined ? seasonEpisodes(resume).find((e) => !e.UserData?.Played)?.Id : resume?.id;
+-  const suggested = index.filter(
+-    (i) => i.id !== selected && !parts.some((p) => p.id === i.id) && normaliseTitle(baseTitle(i.name)) === normaliseTitle(baseTitle(active.name)),
+-  );
++  const included = new Set(available.map((p) => p.id).filter((v): v is string => !!v));
+   return (
+     <>
+       <div className="studio-actions">
+@@ -350,13 +385,16 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+         </div>
+         <Meter value={visible.filter(seasonPlayed).length} total={visible.length} label="Watch progress" />
+       </Spotlight>
++      <FranchiseGuide name={group?.name ?? ""} items={items} included={included} add={(rows) => add(rows.map(localPart))} />
++      <h2>Watch order · {visible.length}</h2>
++      {!visible.length && <p>All entries are optional. Choose Include optional to see them.</p>}
+       {visible.map((p, n) => {
+         const i = parts.findIndex((v) => v.key === p.key);
+         const record = p.id ? entries.get(p.id) : undefined;
+         const item = index.find((e) => e.id === p.id);
+         const ambiguous = p.entry && lookup(p.entry).uncertain;
+         return (
+-          <div className="hub-line part-line" key={p.key}>
++          <section className="hub-line part-line" key={p.key}>
+             <Art id={p.id} url={p.entry?.poster} name={p.title} />
+             <span className="hub-num">{String(n + 1).padStart(2, "0")}</span>
+             <div className="hub-grow">
+@@ -368,29 +406,8 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+               {item ? (
+                 <>
+                   <Link className="link-button" to={"/details/" + item.id}>
+-                    {seasonPlayed(p) ? "Watched" : "In library"} · {item.name}
++                    {seasonPlayed(p) ? "Watched" : "In library"} · {item.name === p.title ? "Open details" : item.name}
+                   </Link>
+-                  {p.season !== undefined && (
+-                    <small>
+-                      {seasonEpisodes(p).filter((ep) => ep.UserData?.Played).length} of {seasonEpisodes(p).length} watched
+-                    </small>
+-                  )}
+-                  {p.season === undefined && record?.inventory && (
+-                    <div>
+-                      <small>
+-                        {inventoryLabel(record)} · {record.watched ?? 0} watched
+-                      </small>
+-                      {Object.entries(record.inventory).map(([s, nums]) => (
+-                        <small key={s}>
+-                          {s === "0" ? "Specials" : "Season " + s} · {ranges(nums)}
+-                          {gaps({ [s]: nums }).possible.length ? " · Check numbering" : ""}
+-                        </small>
+-                      ))}
+-                      {!!p.expected && (record.seasons ?? 0) === 1 && p.expected > (record.episodes ?? 0) && (
+-                        <small>Catalogue lists {p.expected} episodes · verify numbering</small>
+-                      )}
+-                    </div>
+-                  )}
+                 </>
+               ) : (
+                 <small>{ambiguous ? "Check match" : p.date && Date.parse(p.date) > Date.now() ? "Upcoming" : "Not matched in library"}</small>
+@@ -398,7 +415,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+               {p.entry && <Match entry={p.entry} index={index} linked={item} />}
+               {!item && !ambiguous && p.entry && <RequestTitle entry={p.entry} />}
+             </div>
+-            <div className="studio-actions">
++            <div className="studio-actions order-actions">
+               {!byRelease && (
+                 <>
+                   <button className="chip" disabled={!i} aria-label="Move earlier" onClick={() => update(move(parts, i, i - 1))}>
+@@ -418,7 +435,8 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+                 </button>
+               )}
+             </div>
+-          </div>
++            {item?.type === "Series" && <Seasons key={item.id} id={item.id} record={record} season={p.season} expected={p.expected} />}
++          </section>
+         );
+       })}
+       <div className="studio-actions">
+@@ -426,7 +444,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+           <button
+             className="chip"
+             onClick={() => {
+-              families.remove(id, selected);
++              families.remove(id, familyKey);
+               open("");
+             }}
+           >
+@@ -437,68 +455,55 @@ function Franchises({ index }: { index: IndexEntry[] }) {
+       </div>
+       <h2>Add to this franchise</h2>
+       <LocalSearch index={index} onChoose={(i) => add([localPart(i)])} label="Add a library title" />
+-      <div className="studio-actions">
+-        {suggested.slice(0, 8).map((i) => (
+-          <button key={i.id} className="chip" onClick={() => add([localPart(i)])}>
+-            + {i.name}
++      <details className="anime-lookup" open={!!selectedItem?.anime}>
++        <summary tabIndex={0}>Find related anime</summary>
++        <p>Search AniList for films, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
++        <form
++          className="studio-actions"
++          onSubmit={(e) => {
++            e.preventDefault();
++            setRemote(undefined);
++            setLook(term.trim());
++          }}
++        >
++          <input className="hub-input" aria-label="AniList title" value={term} onChange={(e) => search(e.target.value)} />
++          <button className="chip" type="submit">
++            Search AniList
+           </button>
+-        ))}
+-      </div>
+-      <p>Search AniList for films, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
+-      <form
+-        className="studio-actions"
+-        onSubmit={(e) => {
+-          e.preventDefault();
+-          setRemote(undefined);
+-          setLook(term.trim());
+-        }}
+-      >
+-        <input className="hub-input" aria-label="AniList title" value={term} onChange={(e) => search(e.target.value)} />
+-        <button className="chip" type="submit">
+-          Search AniList
+-        </button>
+-      </form>
+-      {api.isFetching && <p role="status">Loading related titles…</p>}
+-      {api.data?.length === 0 && <p>No titles found. Try the original title.</p>}
+-      {api.isError && (
+-        <button className="chip" onClick={() => void api.refetch()}>
+-          Try AniList again
+-        </button>
+-      )}
+-      {remote && api.data?.length ? (
+-        <button className="chip is-active" onClick={() => add(api.data.map(makePart))}>
+-          Add these {api.data.length} entries
+-        </button>
+-      ) : null}
+-      {api.data?.map((e) => (
+-        <div className="hub-line" key={e.key}>
+-          <Art name={e.title} url={e.poster} />
+-          <div className="hub-grow">
+-            <strong>{e.title}</strong>
+-            <small>
+-              {e.relation} · {e.medium} · {e.year}
+-            </small>
+-          </div>
+-          <button className="chip" onClick={() => setRemote(Number(e.ids.anilist))}>
+-            Related titles
++        </form>
++        {api.isFetching && <p role="status">Loading related titles…</p>}
++        {api.data?.length === 0 && <p>No titles found. Try the original title.</p>}
++        {api.isError && (
++          <button className="chip" onClick={() => void api.refetch()}>
++            Try AniList again
+           </button>
+-          <button className="chip" onClick={() => add([makePart(e)])}>
+-            + Add
++        )}
++        {remote && api.data?.length ? (
++          <button className="chip is-active" onClick={() => add(api.data.map(makePart))}>
++            Add these {api.data.length} entries
+           </button>
+-        </div>
+-      ))}
++        ) : null}
++        {api.data?.map((e) => (
++          <div className="hub-line" key={e.key}>
++            <Art name={e.title} url={e.poster} />
++            <div className="hub-grow">
++              <strong>{e.title}</strong>
++              <small>
++                {e.relation} · {e.medium} · {e.year}
++              </small>
++            </div>
++            <button className="chip" onClick={() => setRemote(Number(e.ids.anilist))}>
++              Related titles
++            </button>
++            <button className="chip" onClick={() => add([makePart(e)])}>
++              + Add
++            </button>
++          </div>
++        ))}
++      </details>
+     </>
+   );
+ }
+-function ranges(nums: number[]) {
+-  const out: string[] = [];
+-  for (let i = 0; i < nums.length; i++) {
+-    const n = nums[i];
+-    while (nums[i + 1] === nums[i] + 1) i++;
+-    out.push("E" + n + (n === nums[i] ? "" : "–" + nums[i]));
+-  }
+-  return out.join(", ") || "Numbering unavailable";
+-}
+ export type MatchProps = { entry: TrendEntry; index: IndexEntry[]; linked?: IndexEntry; related?: boolean };
+ function Match({ entry, index, linked, related }: MatchProps) {
+   const id = useId();
+@@ -536,15 +541,21 @@ function Queue() {
+   const q = useQueue();
+   return (
+     <>
+-      <p>A temporary queue for this profile. Use the Play Next button on a title to add it. Played items leave the queue as it advances.</p>
+       {!q.ids.length ? (
+-        <Link className="chip" to="/search">
+-          Find a title
+-        </Link>
++        <div className="quiet-state">
++          <strong>Your queue is empty</strong>
++          <p>Choose Play Next on a title to add it to this profile’s queue.</p>
++          <Link className="chip" to="/search">
++            Find a title
++          </Link>
++        </div>
+       ) : (
+-        <Link className="chip is-active" to={"/play/" + q.ids[0] + "?queue=1"}>
+-          Play queue
+-        </Link>
++        <>
++          <p>Played items leave this profile’s queue as it advances.</p>
++          <Link className="chip is-active" to={"/play/" + q.ids[0] + "?queue=1"}>
++            Play queue
++          </Link>
++        </>
+       )}
+       {q.ids.map((k, i) => (
+         <div className="hub-line" key={k}>
+diff --git a/src/features/hub/Presentation.tsx b/src/features/hub/Presentation.tsx
+index e29dd0888b91b345560619b0fd924e99f9328cf7..73f0a2aae1eb68ca492f6f3cc6a57fd727dc03de 100644
+--- a/src/features/hub/Presentation.tsx
++++ b/src/features/hub/Presentation.tsx
+@@ -12,6 +12,8 @@ export function ArtProvider({ id, children }: { id: string; children: ReactNode
+   return <LibraryArt.Provider value={items}>{children}</LibraryArt.Provider>;
+ }
+ 
++export const useLibraryItems = () => useContext(LibraryArt);
++
+ type ArtProps = { id?: string; name: string; url?: string; wide?: boolean; tag?: string; item?: BaseItem };
+ export function Art({ id, name, url, wide, tag, item }: ArtProps) {
+   const items = useContext(LibraryArt);
+diff --git a/src/features/hub/Reports.tsx b/src/features/hub/Reports.tsx
+index c6935bf127f5a391eaadee7ce4d83575ff6c7452..0f4b8aca55ce6cd5edf582d0d80bd232202d6fb8 100644
+--- a/src/features/hub/Reports.tsx
++++ b/src/features/hub/Reports.tsx
+@@ -1,4 +1,5 @@
+ import { Art, Meter, Spotlight } from "./Presentation";
++import { counted } from "./franchises";
+ import { dayKey } from "./dates";
+ import { useMemo, useState, useSyncExternalStore } from "react";
+ import { Link } from "react-router";
+@@ -9,8 +10,8 @@ import { evaluate, type Ranking } from "@/features/recommendations/evaluation";
+ import { useAuth } from "@/auth/AuthProvider";
+ import { useVault, useVaultMeta, useCheckStatus, checkVault, resetInventory } from "@/features/vault/store";
+ import { normaliseTitle } from "@/api/titles";
+-import { conflict, statusOf } from "@/features/vault/logic";
+-import { inventoryLabel } from "@/features/vault/inventory";
++import { conflict, statusOf, shortSeasons, seasonLabel } from "@/features/vault/logic";
++import { gaps as checkGaps } from "@/features/vault/inventory";
+ import { readRatings, relinkRatings, subscribeRatings } from "@/features/ratings/store";
+ import { readFeedback, subscribeFeedback, undoDismiss } from "@/features/recommendations/feedback";
+ import { relinkWatchlist } from "@/features/watchlist/store";
+@@ -311,20 +312,47 @@ export function GapList() {
+   return (
+     <section>
+       <h2>Episode gaps · {short.length}</h2>
+-      {short.map(([k, v]) => (
+-        <div className="hub-line" key={k}>
+-          <Art id={v.id} name={v.name} tag={v.tag} />
+-          <Link className="hub-grow" to={"/details/" + v.id}>
+-            <strong>{v.name}</strong>
+-            <small>{inventoryLabel(v) || "Season count decreased"}</small>
+-          </Link>
+-          {v.peak || v.prior ? (
+-            <button className="chip" onClick={() => resetInventory(id, v.id)}>
+-              Accept current counts
+-            </button>
+-          ) : null}
+-        </div>
+-      ))}
++      {short.map(([k, v]) => {
++        const { lost, possible, percent } = checkGaps(v.inventory, v.prior);
++        const smaller = shortSeasons(v);
++        const label = [
++          lost.length ? counted(lost.length, "missing episode") : null,
++          possible.length ? counted(possible.length, "numbering gap") : null,
++          !lost.length && smaller.length ? counted(smaller.length, "shorter season") : null,
++        ]
++          .filter(Boolean)
++          .join(" · ");
++        return (
++          <div className="hub-line" key={k}>
++            <Art id={v.id} name={v.name} tag={v.tag} />
++            <div className="hub-grow">
++              <Link to={"/details/" + v.id}>
++                <strong>{v.name}</strong>
++              </Link>
++              {label ? (
++                <details>
++                  <summary tabIndex={0}>{label}</summary>
++                  {smaller.map((s) => (
++                    <small key={s.season}>
++                      {seasonLabel(s.season)} · {s.now} of {s.had} episodes
++                    </small>
++                  ))}
++                  {!!lost.length && <small>Previously available · {lost.join(", ")}</small>}
++                  {!!possible.length && <small>Check numbering · {possible.join(", ")}</small>}
++                </details>
++              ) : (
++                <small>Episode count decreased</small>
++              )}
++              {percent !== undefined && <small>{percent}% of known episodes</small>}
++            </div>
++            {v.peak || v.prior ? (
++              <button className="chip" onClick={() => resetInventory(id, v.id)}>
++                Accept current counts
++              </button>
++            ) : null}
++          </div>
++        );
++      })}
+     </section>
+   );
+ }
+diff --git a/src/features/hub/catalogue.ts b/src/features/hub/catalogue.ts
+index 114d5d3a7bd46f71e8113b86db8c51888e86e9a3..e805aaa1a0739242fbb2758ae988abed728c1407 100644
+--- a/src/features/hub/catalogue.ts
++++ b/src/features/hub/catalogue.ts
+@@ -12,6 +12,7 @@ function queryFor(detail: boolean, search: boolean) {
+   const relations = detail ? "relations{edges{relationType node{" + fields + " " + simpleRelations + "}}}" : simpleRelations;
+   return `query($page:Int,$tag:String,$text:String,$id:Int){
+     Page(page:$page,perPage:${detail ? 1 : 40}){
++      pageInfo { hasNextPage }
+       media(type:ANIME,isAdult:false,tag:$tag,search:$text,id:$id,sort:${search ? "SEARCH_MATCH" : "POPULARITY_DESC"}){
+         ${fields}
+         ${relations}
+@@ -35,7 +36,7 @@ function parse(n: Node): Candidate | undefined {
+   const entry = parseAniList({ data: { Page: { media: [n] } } })[0];
+   if (entry) return { ...entry, medium: n.format, status: n.status };
+ }
+-export async function catalogue(opts: { tag?: string; text?: string; id?: number; page?: number }, signal?: AbortSignal) {
++export async function cataloguePage(opts: { tag?: string; text?: string; id?: number; page?: number }, signal?: AbortSignal) {
+   const response = await fetch("https://graphql.anilist.co", {
+     method: "POST",
+     credentials: "omit",
+@@ -48,7 +49,7 @@ export async function catalogue(opts: { tag?: string; text?: string; id?: number
+     signal,
+   });
+   if (!response.ok) throw new Error(response.status === 429 ? "AniList is busy. Please retry later." : "AniList unavailable (" + response.status + ")");
+-  const json = (await response.json()) as { data?: { Page: { media: Node[] } } };
++  const json = (await response.json()) as { data?: { Page: { media: Node[]; pageInfo?: { hasNextPage: boolean } } } };
+   if (!json.data?.Page?.media) throw new Error("No usable catalogue data");
+   const result: Candidate[] = [];
+   for (const node of json.data.Page.media) {
+@@ -61,7 +62,10 @@ export async function catalogue(opts: { tag?: string; text?: string; id?: number
+         if (related && !["CHARACTER", "OTHER"].includes(edge.relationType)) result.push({ ...related, relation: edge.relationType });
+       }
+   }
+-  return result;
++  return { entries: result, more: json.data.Page.pageInfo?.hasNextPage ?? json.data.Page.media.length === 40 };
++}
++export async function catalogue(opts: Parameters<typeof cataloguePage>[0], signal?: AbortSignal) {
++  return (await cataloguePage(opts, signal)).entries;
+ }
+ export function matches(index: IndexEntry[], links: Record<string, string>) {
+   const lookup = buildLookup(index);
+diff --git a/src/features/hub/franchises.test.ts b/src/features/hub/franchises.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..497c83381897f5ade00c3984b8ca0895c088d70b
+--- /dev/null
++++ b/src/features/hub/franchises.test.ts
+@@ -0,0 +1,63 @@
++import { describe, expect, it } from "vitest";
++import type { IndexEntry } from "@/api/libraryIndex";
++import { franchiseGroups, hasStory, seasonStats, stories, walkingDead } from "./franchises";
++
++const series = (name: string, year?: number): IndexEntry => ({ name, year, id: name, type: "Series", ids: {}, anime: false });
++const film = (name: string, id: string): IndexEntry => ({ ...series(name), type: "Movie", ids: { TmdbCollection: id } });
++describe("Franchise groups", () => {
++  it("finds companion shows without assuming the original is present", () => {
++    const items = [
++      series("TWD: Daryl Dixon", 2023),
++      series("Fear the Walking Dead", 2015),
++      { ...series("Local title", 2020), original: "The Walking Dead: World Beyond" },
++    ];
++    const groups = franchiseGroups(items);
++    const group = groups.get(items[0].id)!;
++    expect(group.name).toBe(walkingDead);
++    expect(group.items.map((i) => i.year)).toEqual([2015, 2020, 2023]);
++    expect(stories.filter((s) => group.items.some((i) => hasStory(i, s.title))).map((s) => s.title)).toEqual([
++      "Fear the Walking Dead",
++      "The Walking Dead: World Beyond",
++      "The Walking Dead: Daryl Dixon",
++    ]);
++  });
++  it("keeps all seven scripted shows together without treating spin-offs as the original", () => {
++    const items = stories.map((s) => series(s.title, s.year));
++    const group = franchiseGroups(items).get(walkingDead)!;
++    expect(group.items).toHaveLength(7);
++    expect(group.items.filter((i) => hasStory(i, walkingDead))).toHaveLength(1);
++    expect(hasStory(series("The Walking Dead (2010)"), walkingDead)).toBe(true);
++  });
++  it("groups Dragon Ball across collections and preserves independent film collections", () => {
++    const items = [
++      series("Dragon Ball"),
++      series("Dragon Ball Z"),
++      film("Dragon Ball Super: Super Hero", "123"),
++      film("First film", "999"),
++      film("A different title", "999"),
++    ];
++    const groups = franchiseGroups(items);
++    expect(groups.get("Dragon Ball")?.items).toHaveLength(3);
++    expect(groups.get("First film")?.items).toHaveLength(2);
++  });
++  it("matches complete title prefixes without grouping unrelated names", () => {
++    const groups = franchiseGroups(
++      ["GATE", "Steins;Gate", "Dragon Balloon", "The Walking Deadly", "Star Trek: Voyager", "Star Trek: Discovery"].map((n) => series(n)),
++    );
++    expect([...groups.keys()].sort()).toEqual(["Star Trek: Discovery", "Star Trek: Voyager"]);
++  });
++});
++it("counts double episodes once, excludes virtual files and separates specials", () => {
++  const result = seasonStats("db", [
++    { Id: "1", IndexNumber: 1, IndexNumberEnd: 2, UserData: { Played: true } },
++    { Id: "dup", IndexNumber: 2 },
++    { Id: "3", IndexNumber: 3, LocationType: "Virtual" },
++    { Id: "4", IndexNumber: 4 },
++    { Id: "s", ParentIndexNumber: 0, IndexNumber: 1 },
++  ]);
++  expect(result?.perSeason).toEqual({ 0: 1, 1: 3 });
++  expect(result?.inventory[1]).toEqual([1, 2, 4]);
++  expect(result?.played[1]).toEqual([1, 2]);
++  expect(result?.watched).toBe(2);
++  expect(result?.playedBySeason[1]).toBe(2);
++});
+diff --git a/src/features/hub/franchises.ts b/src/features/hub/franchises.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8eb9eca8ee0f2afeb7c1953d8d09cf320f827209
+--- /dev/null
++++ b/src/features/hub/franchises.ts
+@@ -0,0 +1,90 @@
++import type { IndexEntry } from "@/api/libraryIndex";
++import { baseTitle, titleWords } from "@/api/titles";
++import { summariseEpisodes, type EpisodeLite } from "@/features/vault/logic";
++
++export const walkingDead = "The Walking Dead";
++export const stories = [
++  { title: walkingDead, year: 2010, role: "Original series" },
++  { title: "Fear the Walking Dead", year: 2015, role: "Companion series" },
++  { title: "The Walking Dead: World Beyond", year: 2020, role: "Limited series" },
++  { title: "Tales of the Walking Dead", year: 2022, role: "Anthology" },
++  { title: "The Walking Dead: Dead City", year: 2023, role: "Maggie & Negan" },
++  { title: "The Walking Dead: Daryl Dixon", year: 2023, role: "Daryl’s story" },
++  { title: "The Walking Dead: The Ones Who Live", year: 2024, role: "Rick & Michonne" },
++];
++export const webSeries = [
++  ["Torn Apart", 2011],
++  ["Cold Storage", 2012],
++  ["The Oath", 2013],
++  ["Flight 462", 2015],
++  ["Passage", 2016],
++  ["Red Machete", 2017],
++  ["The Althea Tapes", 2019],
++  ["Dead in the Water", 2022],
++] as const;
++const plain = (name: string) => titleWords(baseTitle(name.replace(/\s*\((?:19|20)\d\d\)\s*$/, ""))).join(" ");
++function aliases(item: IndexEntry) {
++  return [item.name, item.original ?? ""]
++    .map(plain)
++    .filter(Boolean)
++    .map((n) => n.replace(/^(?:(fear|tales of) )?twd(?= |$)/, (_, prefix) => (prefix ? prefix + " " : "") + "the walking dead"));
++}
++export function hasStory(item: IndexEntry, title: string) {
++  const wanted = plain(title);
++  return (
++    item.type === "Series" &&
++    aliases(item).some((expanded) => {
++      return (
++        expanded === wanted || "the " + expanded === wanted || (wanted === "the walking dead daryl dixon" && expanded.startsWith(wanted + " the book of carol"))
++      );
++    })
++  );
++}
++
++type Group = { name: string; items: IndexEntry[] };
++// Never infer ownership from membership. Require a whole phrase or a provider collection.
++function label(item: IndexEntry) {
++  for (const name of aliases(item)) {
++    if (/^(?:(?:fear|tales of) )?(?:the )?walking dead(?: |$)/.test(name) && item.type === "Series" && (item.year === undefined || item.year >= 2010))
++      return { key: "twd", name: walkingDead };
++    if (/^(?:super )?dragon ?ball(?: |$)/.test(name)) return { key: "db", name: "Dragon Ball" };
++  }
++  if (item.type === "Movie" && item.ids.TmdbCollection) return { key: "collection:" + item.ids.TmdbCollection, name: baseTitle(item.name).split(/[:：]/)[0] };
++  const main = baseTitle(item.name)
++    .split(/[:：]|\s[–—-]\s/)[0]
++    .trim();
++  const key = plain(main);
++  if (!key || key.length < 5) return;
++  return { key: "name:" + key, name: main };
++}
++
++export function franchiseGroups(index: IndexEntry[]) {
++  const byGroup = new Map<string, Group>(),
++    byId = new Map<string, Group>();
++  for (const item of index) {
++    const tag = label(item);
++    if (!tag) continue;
++    let group = byGroup.get(tag.key);
++    if (!group) byGroup.set(tag.key, (group = { name: tag.name, items: [] }));
++    group.items.push(item);
++  }
++  for (const [key, group] of byGroup) {
++    const { items } = group;
++    if (key.startsWith("name:") && new Set(items.map((i) => titleWords(i.name).join(" "))).size < 2) continue;
++    if (items.length === 1 && key !== "twd") continue;
++    items.sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.name.localeCompare(b.name));
++    for (const i of items) byId.set(i.id, group);
++  }
++  return byId;
++}
++
++export function seasonStats(id: string, episodes: EpisodeLite[]) {
++  const local = episodes.filter((ep) => ep.LocationType !== "Virtual").map((ep) => ({ ...ep, SeriesId: id }));
++  const summary = summariseEpisodes(local).get(id);
++  if (!summary) return;
++  const watched = summariseEpisodes(local.filter((ep) => ep.UserData?.Played)).get(id);
++  return { ...summary, playedBySeason: watched?.perSeason ?? {}, played: watched?.inventory ?? {} };
++}
++export function counted(n: number, name: string) {
++  return n + " " + name + (n === 1 ? "" : "s");
++}
+diff --git a/src/features/hub/hub.css b/src/features/hub/hub.css
+index de78ac9821766cff96238ef2b8020a0a37b5b2fc..e1621b4aae8ac012b1752bfa19eb7d5e91fe0a8f 100644
+--- a/src/features/hub/hub.css
++++ b/src/features/hub/hub.css
+@@ -804,3 +804,309 @@ html[data-platform="tv"] .poster-grid {
+     transition: none;
+   }
+ }
++
++/* Keep the poster, metadata, explanation, action and disclosure on shared rows.
++   Older WebViews reserve line heights when subgrid is unavailable. */
++.hub .suggestion-meta,
++.hub .suggestion .why {
++  display: -webkit-box;
++  -webkit-line-clamp: 2;
++  -webkit-box-orient: vertical;
++  overflow: hidden;
++}
++@supports (grid-template-rows: subgrid) {
++  .hub .discovery {
++    row-gap: 0;
++  }
++  .discovery .suggestion {
++    display: grid;
++    grid-template-rows: subgrid;
++    grid-row: span 5;
++    grid-template-columns: minmax(0, 1fr);
++    align-self: stretch;
++    align-items: start;
++    padding-bottom: clamp(14px, 1.8vw, 28px);
++  }
++  .suggestion .add-choice {
++    align-self: stretch;
++  }
++}
++@supports not (grid-template-rows: subgrid) {
++  .suggestion .poster-link strong {
++    min-height: 2.7em;
++  }
++  .suggestion .why,
++  .suggestion .suggestion-meta {
++    min-height: 3.1em;
++  }
++}
++.hub .add-choice {
++  min-height: 40px;
++}
++.hub .more-actions > summary {
++  padding: 10px 0;
++  margin: 0;
++  color: var(--text-3);
++}
++.hub .more-actions[open] {
++  margin: 0;
++}
++.hub .more-actions > summary:hover,
++.hub .more-actions[open] > summary {
++  color: var(--text-1);
++}
++.feed-end {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  align-items: center;
++  gap: 12px;
++  min-height: 54px;
++  color: var(--text-2);
++  font-size: 0.92em;
++}
++.story-grid,
++.short-guide {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr));
++  gap: 10px;
++}
++.story,
++.short-guide > div {
++  min-width: 0;
++  display: flex;
++  gap: 14px;
++  align-items: center;
++  padding: 12px;
++  background: linear-gradient(120deg, var(--bg-2), var(--bg-1));
++  border: 1px solid var(--line-1);
++  border-radius: var(--radius);
++}
++.story .shelf-art {
++  width: 62px;
++  flex: none;
++  border-radius: var(--radius-sm);
++}
++.story > div {
++  min-width: 0;
++}
++a.story:hover,
++.season-choices button:hover,
++.season-toggle:hover {
++  background: var(--bg-3);
++}
++.story small:first-child,
++.short-guide small {
++  color: var(--text-3);
++}
++.story .story-owned {
++  color: var(--silver-100);
++}
++.story .story-owned::before {
++  content: "✓ ";
++  color: #a7d5bc;
++}
++.hub .web-series summary,
++.hub .anime-lookup summary {
++  padding: 10px 0;
++  font-size: 0.96em;
++}
++.web-series > small {
++  margin-top: 10px;
++}
++.hub .part-line {
++  display: grid;
++  grid-template-columns: 64px auto minmax(0, 1fr) auto;
++  gap: 12px 16px;
++  padding: 16px;
++  align-items: center;
++}
++.hub .part-line .shelf-art {
++  width: 100%;
++}
++.part-line .hub-grow {
++  min-width: 0;
++}
++.part-line .link-button {
++  font-size: 0.89em;
++}
++.order-actions {
++  justify-content: flex-end;
++}
++.hub .order-actions .chip[aria-label] {
++  min-width: 36px;
++  padding: 0;
++}
++.season-report {
++  grid-column: 3/-1;
++  min-width: 0;
++}
++.season-toggle {
++  display: flex;
++  align-items: center;
++  width: 100%;
++  text-align: left;
++  gap: 10px;
++  padding: 10px 12px;
++  border-radius: var(--radius);
++  background: rgb(255 255 255/0.05);
++  font-size: 0.9em;
++  color: var(--silver-100);
++  font-variant-numeric: tabular-nums;
++}
++.season-toggle > span:first-child {
++  flex: 1;
++}
++.season-toggle > span:last-child {
++  font-size: 1.3em;
++}
++.season-report .shelf-meter {
++  margin: 6px 0 0;
++  max-width: none;
++  height: 3px;
++}
++.season-body {
++  padding-block: 14px 4px;
++}
++.season-choices {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
++  gap: 8px;
++  margin-bottom: 16px;
++}
++.season-choices button {
++  padding: 10px 12px;
++  text-align: left;
++  background: var(--bg-2);
++  border: 1px solid var(--line-2);
++  border-radius: var(--radius);
++  font-size: 0.93em;
++}
++.season-choices button[aria-pressed="true"] {
++  border-color: var(--silver-300);
++  background: var(--bg-4);
++}
++.season-choices strong {
++  margin: 0;
++}
++.season-report .gap-badge {
++  color: #e5c290;
++  font-size: 0.86em;
++}
++.episode-tiles {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(55px, 1fr));
++  gap: 6px;
++  margin-block: 12px;
++}
++.episode-tiles span {
++  text-align: center;
++  background: var(--bg-3);
++  border-radius: var(--radius-sm);
++  padding: 8px 0;
++  font-size: 0.88em;
++  font-variant-numeric: tabular-nums;
++}
++.episode-tiles .is-watched {
++  color: #b4dec3;
++  background: rgb(98 168 124/0.16);
++}
++.hub .order-actions:empty {
++  display: none;
++}
++@media (max-width: 920px) {
++  .hub .part-line {
++    grid-template-columns: 58px auto minmax(0, 1fr);
++    padding: 12px;
++    gap: 12px;
++  }
++  .hub .part-line .order-actions {
++    grid-column: 1/-1;
++    grid-row: 3;
++    justify-content: start;
++    gap: 6px;
++  }
++  .hub .part-line .order-actions .chip {
++    font-size: 0.85em;
++    padding-inline: 9px;
++  }
++  .season-report {
++    grid-column: 1/-1;
++  }
++}
++@media (max-width: 480px) {
++  .hub .season-toggle {
++    gap: 7px;
++    flex-wrap: wrap;
++  }
++  .season-toggle > span:first-child {
++    flex-basis: 160px;
++  }
++  .story-grid {
++    grid-template-columns: 1fr;
++  }
++  .story .shelf-art {
++    width: 46px;
++  }
++  .story strong {
++    margin: 2px 0;
++  }
++  .hub .story {
++    padding: 9px 10px;
++    gap: 12px;
++  }
++}
++
++.hub .season-picker {
++  width: 100%;
++  min-width: 0;
++  max-width: 100%;
++}
++.hub .season-picker.compact-only {
++  display: none;
++}
++@media (max-width: 760px) {
++  .page.hub {
++    padding-top: calc(var(--nav-h) + 12px);
++  }
++  .hub .shelf-tools {
++    margin: 14px 0;
++  }
++  .hub .hub-tabs {
++    padding-top: 0;
++  }
++  .hub-tabs {
++    margin: 10px 0 16px;
++  }
++}
++@media (max-width: 560px) {
++  .hub-heading {
++    display: grid;
++    grid-template-columns: 1fr auto;
++    gap: 4px;
++  }
++  .hub-heading > div {
++    display: contents;
++  }
++  .hub-heading .eyebrow {
++    font-size: 10px;
++    letter-spacing: 0.1em;
++  }
++  .hub-heading > button.chip {
++    grid-column: 2;
++    grid-row: 1;
++    padding-inline: 10px;
++    font-size: 12px;
++  }
++  .hub-heading h1 {
++    grid-column: 1/-1;
++    margin: 0;
++    font-size: 29px;
++  }
++  .hub .season-choices {
++    display: none;
++  }
++  .hub .season-picker.compact-only {
++    display: block;
++  }
++}
+diff --git a/src/features/trending/store.ts b/src/features/trending/store.ts
+index 0547732861e8b6d50b16a5153fbf921036a2837a..a551d3852b06911dd25c5533dfb846cf5dd120b3 100644
+--- a/src/features/trending/store.ts
++++ b/src/features/trending/store.ts
+@@ -163,26 +163,50 @@ function tmdbLanguage() {
+   return /^[a-z]{2}(-[A-Z]{2})?$/.test(lang) ? lang : "en-US";
+ }
+ 
+-async function tmdb(path: string, key: string, query: Record<string, string> = {}): Promise<unknown> {
++async function tmdb(path: string, key: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<unknown> {
+   const bearer = isBearerToken(key);
+   const params = new URLSearchParams({ language: tmdbLanguage(), ...query });
+   if (!bearer) params.set("api_key", key);
+   const response = await fetch(`${TMDB}${path}?${params}`, {
+     ...quiet,
+     headers: bearer ? { Authorization: `Bearer ${key}`, Accept: "application/json" } : { Accept: "application/json" },
+-    signal: AbortSignal.timeout(TIMEOUT_MS),
++    signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+   });
+   if (response.status === 401) throw new TmdbKeyError("TMDB didn't accept the key");
+   if (!response.ok) throw new Error(`TMDB ${response.status}`);
+   return response.json();
+ }
+ 
++// Continue Discover without changing the shared, cached Home trending lists.
++export async function popularPage(kind: "movies" | "series", key: string, page: number, signal: AbortSignal) {
++  const type = kind === "movies" ? "movie" : "tv";
++  const [data, genres] = await Promise.all([
++    tmdb("/" + type + "/popular", key, { page: String(page) }, signal) as Promise<{ total_pages?: number; results?: unknown[] }>,
++    genreNames(kind, key),
++  ]);
++  if (!Array.isArray(data?.results)) throw new Error("Missing catalogue page");
++  return { entries: parseTmdb(data, kind, genres), more: data.results.length > 0 && page < Math.min(500, data.total_pages ?? 500) };
++}
++
++const genreLists = new Map<string, Promise<Record<number, string>>>();
++function genreNames(kind: "movies" | "series", key: string) {
++  const lang = tmdbLanguage(),
++    slot = kind + ":" + lang + ":" + keyPrint(key);
++  const cached = genreLists.get(slot);
++  if (cached) return cached;
++  const request = tmdb("/genre/" + (kind === "movies" ? "movie" : "tv") + "/list", key)
++    .then(parseTmdbGenres)
++    .catch(() => {
++      genreLists.delete(slot);
++      return {};
++    });
++  genreLists.set(slot, request);
++  return request;
++}
+ async function fetchTmdb(kind: "movies" | "series", key: string): Promise<TrendEntry[]> {
+   const type = kind === "movies" ? "movie" : "tv";
+   const [genres, page1, page2] = await Promise.all([
+-    tmdb(`/genre/${type}/list`, key)
+-      .then(parseTmdbGenres)
+-      .catch(() => ({})),
++    genreNames(kind, key),
+     tmdb(`/trending/${type}/week`, key, { page: "1" }),
+     tmdb(`/trending/${type}/week`, key, { page: "2" }).catch(() => null),
+   ]);

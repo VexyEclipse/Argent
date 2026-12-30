@@ -1,0 +1,122 @@
+name: Package Argent 0.8.46
+on:
+  push:
+    branches: [package-0.8.46]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    if: github.repository == 'VexyEclipse/Argent' && github.actor == 'VexyEclipse'
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: source
+        name: Verify the local release changes and stage a new candidate branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=69be0543b677e46959317a954675bb9761b31f1f
+          test "$(git rev-parse origin/main)" = "$base"
+          git show HEAD:.github/workflows/argent-846.patch > "$RUNNER_TEMP/argent.patch"
+          echo "ea3c11587b8bd2c631e91e389c47903f4d5a0c3b7b52d54fada357cb02dbd543  $RUNNER_TEMP/argent.patch" | sha256sum -c -
+          git switch --detach "$base"
+          git apply --index "$RUNNER_TEMP/argent.patch"
+          git diff --cached --check
+          tree=$(git write-tree)
+          echo "Source tree $tree"
+          test "$tree" = 10ae8250f3dee8596f7c792352180daf398acc39
+          if git rev-parse --verify -q origin/release-0.8.46; then
+            test "$(git rev-parse 'origin/release-0.8.46^{tree}')" = "$tree"
+            sha=$(git rev-parse origin/release-0.8.46)
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Release Argent 0.8.46 with continuous Discover results, franchise guides and compact episode tracking'
+            git push origin HEAD:refs/heads/release-0.8.46
+            sha=$(git rev-parse HEAD)
+          fi
+          echo "revision=$sha" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: source
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run desktop:pack -- --publish never
+      - name: Confirm Argent opens a desktop window
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path 'release/win-unpacked/Argent.exe'
+          $app = Start-Process -FilePath $bin -ArgumentList '--disable-gpu' -PassThru
+          try {
+            for ($i=0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Argent exited early ($($app.ExitCode))" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+            }
+            if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'No responsive Argent window' }
+            Write-Output "Responsive desktop window $($app.MainWindowTitle)"
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true) }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-846
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            release/Argent-Setup-0.8.46.exe
+            release/Argent-Setup-0.8.46.exe.blockmap
+            release/latest.yml
+  stage:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-846
+      - name: Check installer and Android hashes and attach Windows files to the unpublished draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          exe=Argent-Setup-0.8.46.exe
+          test -s "$exe.blockmap"
+          sed -i 's/\r$//' latest.yml
+          grep -Fx 'version: 0.8.46' latest.yml
+          grep -Fx "path: $exe" latest.yml
+          grep -Fx "sha512: $(openssl dgst -sha512 -binary "$exe" | openssl base64 -A)" latest.yml
+          grep -Fx "    size: $(stat -c %s "$exe")" latest.yml
+          id=$(gh api "repos/$repo/releases" --jq '.[] | select(.draft and .tag_name=="v0.8.46" and .name=="Argent 0.8.46") | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          check() {
+            gh api "repos/$repo/releases/$id" | jq -e --arg file "$1" --arg digest "sha256:$2" '.draft and any(.assets[]; .name==$file and .digest==$digest)'
+          }
+          check Argent-0.8.46.apk 18e1dfcb3147dfa1114fea0ad5a92f618175c74f8cd941fb07a0247034b0197b
+          check Argent-0.8.46-web.zip 59fa10e6cc578afa511038fa6cb298b572d67715c6bb56736daeec7485dc5591
+          for f in "$exe" "$exe.blockmap" latest.yml; do
+            sha=$(sha256sum "$f" | cut -d' ' -f1)
+            if ! check "$f" "$sha"; then
+              gh release upload v0.8.46 "$f" --repo "$repo"
+            fi
+            check "$f" "$sha"
+            sha256sum "$f"
+          done
