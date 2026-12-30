@@ -12,6 +12,7 @@ function queryFor(detail: boolean, search: boolean) {
   const relations = detail ? "relations{edges{relationType node{" + fields + " " + simpleRelations + "}}}" : simpleRelations;
   return `query($page:Int,$tag:String,$text:String,$id:Int){
     Page(page:$page,perPage:${detail ? 1 : 40}){
+      pageInfo { hasNextPage }
       media(type:ANIME,isAdult:false,tag:$tag,search:$text,id:$id,sort:${search ? "SEARCH_MATCH" : "POPULARITY_DESC"}){
         ${fields}
         ${relations}
@@ -35,7 +36,7 @@ function parse(n: Node): Candidate | undefined {
   const entry = parseAniList({ data: { Page: { media: [n] } } })[0];
   if (entry) return { ...entry, medium: n.format, status: n.status };
 }
-export async function catalogue(opts: { tag?: string; text?: string; id?: number; page?: number }, signal?: AbortSignal) {
+export async function cataloguePage(opts: { tag?: string; text?: string; id?: number; page?: number }, signal?: AbortSignal) {
   const response = await fetch("https://graphql.anilist.co", {
     method: "POST",
     credentials: "omit",
@@ -48,7 +49,7 @@ export async function catalogue(opts: { tag?: string; text?: string; id?: number
     signal,
   });
   if (!response.ok) throw new Error(response.status === 429 ? "AniList is busy. Please retry later." : "AniList unavailable (" + response.status + ")");
-  const json = (await response.json()) as { data?: { Page: { media: Node[] } } };
+  const json = (await response.json()) as { data?: { Page: { media: Node[]; pageInfo?: { hasNextPage: boolean } } } };
   if (!json.data?.Page?.media) throw new Error("No usable catalogue data");
   const result: Candidate[] = [];
   for (const node of json.data.Page.media) {
@@ -61,7 +62,10 @@ export async function catalogue(opts: { tag?: string; text?: string; id?: number
         if (related && !["CHARACTER", "OTHER"].includes(edge.relationType)) result.push({ ...related, relation: edge.relationType });
       }
   }
-  return result;
+  return { entries: result, more: json.data.Page.pageInfo?.hasNextPage ?? json.data.Page.media.length === 40 };
+}
+export async function catalogue(opts: Parameters<typeof cataloguePage>[0], signal?: AbortSignal) {
+  return (await cataloguePage(opts, signal)).entries;
 }
 export function matches(index: IndexEntry[], links: Record<string, string>) {
   const lookup = buildLookup(index);

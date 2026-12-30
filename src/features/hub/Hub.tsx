@@ -3,13 +3,14 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
-import { normaliseTitle, baseTitle } from "@/api/titles";
+import { normaliseTitle } from "@/api/titles";
 import { getEpisodes, getItemFull } from "@/api/jellyfin";
-import { Art, ArtProvider, Spotlight, Meter } from "./Presentation";
+import { Art, ArtProvider, Spotlight, Meter, useLibraryItems } from "./Presentation";
 import { Discover } from "./Discover";
 import { Calendar } from "./Calendar";
 import { useVault } from "@/features/vault/store";
-import { gaps, inventoryLabel } from "@/features/vault/inventory";
+import { franchiseGroups, counted } from "./franchises";
+import { FranchiseGuide, Seasons } from "./FranchiseDetails";
 import { RequestTitle } from "@/features/requests/RequestTitle";
 import { matchEvidence, type TrendEntry } from "@/features/trending/logic";
 import { options, families, links, useQueue, type Family, type Part } from "./state";
@@ -131,10 +132,17 @@ function Franchises({ index }: { index: IndexEntry[] }) {
   const [params, set] = useSearchParams();
   const selected = params.get("id") ?? "";
   const lists = families.use();
+  const library = useLibraryItems();
   const id = useId();
   const vault = useVault();
   const selectedItem = index.find((i) => i.id === selected);
-  const family = lists[selected];
+  const groups = useMemo(() => franchiseGroups(index), [index]);
+  const group = groups.get(selected);
+  const familyKey = lists[selected] ? selected : (group?.items.find((i) => lists[i.id])?.id ?? selected);
+  const family = lists[familyKey];
+  const [shown, showMore] = useState(12);
+  const items = group?.items ?? (selectedItem ? [selectedItem] : []);
+  const groupName = group?.name ?? selectedItem?.name;
   const [term, search] = useState(index.find((i) => i.id === selected)?.name ?? "");
   const [onlyMissing, filter] = useState(false);
   const [mode, sort] = useState("custom");
@@ -168,10 +176,12 @@ function Franchises({ index }: { index: IndexEntry[] }) {
   });
   const episodes = (selectedSeries.data?.Items ?? []).filter((ep) => ep.LocationType !== "Virtual");
   const seasonNumbers = [...new Set(episodes.map((e) => e.ParentIndexNumber ?? 1))].sort((a, b) => a - b);
-  const active = family ?? (selectedItem ? { name: selectedItem.name, parts: [localPart(selectedItem)] } : undefined);
-  const save = (value: Family) => families.set(id, selected, value);
+  const active = family ?? (selectedItem ? { name: groupName!, parts: items.map(localPart) } : undefined);
+  const save = (value: Family) => families.set(id, familyKey, value);
   function open(key: string) {
-    set({ id: key });
+    set(key ? { id: key } : {});
+    hide(false);
+    window.scrollTo(0, 0);
     setRemote(undefined);
     setLook("");
     search(index.find((i) => i.id === key)?.name ?? lists[key]?.name ?? "");
@@ -179,24 +189,25 @@ function Franchises({ index }: { index: IndexEntry[] }) {
   }
   if (!active) {
     const saved = Object.entries(lists).filter(([, f]) => !onlyMissing || f.parts.some((p) => p.entry?.format === "movie" && !lookup(p.entry).id));
+    const grouped = [...new Set(groups.values())].filter((g) => !g.items.some((i) => lists[i.id])).sort((a, b) => b.items.length - a.items.length);
     const picks = index
-      .filter((i) => i.type === "Series" && !lists[i.id])
+      .filter((i) => i.type === "Series" && !lists[i.id] && !groups.has(i.id))
       .sort((a, b) => (entries.get(b.id)?.seasons ?? 0) - (entries.get(a.id)?.seasons ?? 0))
       .slice(0, 18);
     const lead = saved[0];
-    const hero = lead?.[0] ?? picks[0]?.id ?? index[0]?.id;
-    const name = lead?.[1].name ?? picks[0]?.name ?? index[0]?.name ?? "";
+    const hero = lead?.[0] ?? grouped[0]?.items[0].id ?? picks[0]?.id ?? index[0]?.id;
+    const name = lead?.[1].name ?? grouped[0]?.name ?? picks[0]?.name ?? index[0]?.name ?? "";
     return (
       <>
         <Spotlight id={hero} name={name}>
-          <div className="eyebrow">{lead ? "Your watch order" : "Build a watch order"}</div>
+          <div className="eyebrow">{lead ? "Your watch order" : grouped.length ? "In your library" : "Build a watch order"}</div>
           <h2>{name || "Start a franchise"}</h2>
           <p>
             {lead ? lead[1].parts.length + " entries in your watch order" : "Bring seasons, films and specials together in the order you want to watch them."}
           </p>
           {hero && (
             <button className="chip is-active" onClick={() => open(hero)}>
-              {lead ? "Open franchise" : "Start with this title"}
+              {lead || grouped.length ? "Open franchise" : "Start with this title"}
             </button>
           )}
         </Spotlight>
@@ -225,6 +236,32 @@ function Franchises({ index }: { index: IndexEntry[] }) {
             );
           })}
         </div>
+        {!!grouped.length && (
+          <>
+            <h2>Franchises in your library</h2>
+            <div className="family-grid">
+              {grouped.slice(0, shown).map((g) => {
+                const first = g.items[0];
+                const series = g.items.filter((i) => i.type === "Series").length;
+                const films = g.items.length - series;
+                return (
+                  <button key={first.id} className="family-card" onClick={() => open(first.id)}>
+                    <Art id={first.id} name={g.name} wide />
+                    <span>
+                      <strong>{g.name}</strong>
+                      <small>{[series ? series + " series" : null, films ? counted(films, "film") : null].filter(Boolean).join(" · ")}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {shown < grouped.length && (
+              <button className="chip" onClick={() => showMore(shown + 12)}>
+                Show more franchises · {grouped.length - shown} left
+              </button>
+            )}
+          </>
+        )}
         {!!picks.length && (
           <>
             <h2>From your collection</h2>
@@ -272,7 +309,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
         season,
         optional: season === 0,
         key: "season:" + selected + ":" + season,
-        title: active!.name + (season === 0 ? " · Specials" : " · Season " + season),
+        title: selectedItem!.name + (season === 0 ? " · Specials" : " · Season " + season),
         type: "Season",
         date,
         year: date ? Number(date.slice(0, 4)) : selectedItem?.year,
@@ -305,13 +342,11 @@ function Franchises({ index }: { index: IndexEntry[] }) {
   const seasonEpisodes = (p: Part) => (p.id !== selected ? [] : episodes.filter((e) => p.season === undefined || (e.ParentIndexNumber ?? 1) === p.season));
   const seasonPlayed = (p: Part) => {
     const local = seasonEpisodes(p);
-    return local.length ? local.every((e) => e.UserData?.Played) : !!p.id && !!entries.get(p.id)?.played;
+    return local.length ? local.every((e) => e.UserData?.Played) : !!p.id && !!(library.get(p.id)?.UserData?.Played ?? entries.get(p.id)?.played);
   };
   const resume = visible.find((p) => !p.optional && !seasonPlayed(p));
   const target = resume?.season !== undefined ? seasonEpisodes(resume).find((e) => !e.UserData?.Played)?.Id : resume?.id;
-  const suggested = index.filter(
-    (i) => i.id !== selected && !parts.some((p) => p.id === i.id) && normaliseTitle(baseTitle(i.name)) === normaliseTitle(baseTitle(active.name)),
-  );
+  const included = new Set(available.map((p) => p.id).filter((v): v is string => !!v));
   return (
     <>
       <div className="studio-actions">
@@ -350,13 +385,16 @@ function Franchises({ index }: { index: IndexEntry[] }) {
         </div>
         <Meter value={visible.filter(seasonPlayed).length} total={visible.length} label="Watch progress" />
       </Spotlight>
+      <FranchiseGuide name={group?.name ?? ""} items={items} included={included} add={(rows) => add(rows.map(localPart))} />
+      <h2>Watch order · {visible.length}</h2>
+      {!visible.length && <p>All entries are optional. Choose Include optional to see them.</p>}
       {visible.map((p, n) => {
         const i = parts.findIndex((v) => v.key === p.key);
         const record = p.id ? entries.get(p.id) : undefined;
         const item = index.find((e) => e.id === p.id);
         const ambiguous = p.entry && lookup(p.entry).uncertain;
         return (
-          <div className="hub-line part-line" key={p.key}>
+          <section className="hub-line part-line" key={p.key}>
             <Art id={p.id} url={p.entry?.poster} name={p.title} />
             <span className="hub-num">{String(n + 1).padStart(2, "0")}</span>
             <div className="hub-grow">
@@ -368,29 +406,8 @@ function Franchises({ index }: { index: IndexEntry[] }) {
               {item ? (
                 <>
                   <Link className="link-button" to={"/details/" + item.id}>
-                    {seasonPlayed(p) ? "Watched" : "In library"} · {item.name}
+                    {seasonPlayed(p) ? "Watched" : "In library"} · {item.name === p.title ? "Open details" : item.name}
                   </Link>
-                  {p.season !== undefined && (
-                    <small>
-                      {seasonEpisodes(p).filter((ep) => ep.UserData?.Played).length} of {seasonEpisodes(p).length} watched
-                    </small>
-                  )}
-                  {p.season === undefined && record?.inventory && (
-                    <div>
-                      <small>
-                        {inventoryLabel(record)} · {record.watched ?? 0} watched
-                      </small>
-                      {Object.entries(record.inventory).map(([s, nums]) => (
-                        <small key={s}>
-                          {s === "0" ? "Specials" : "Season " + s} · {ranges(nums)}
-                          {gaps({ [s]: nums }).possible.length ? " · Check numbering" : ""}
-                        </small>
-                      ))}
-                      {!!p.expected && (record.seasons ?? 0) === 1 && p.expected > (record.episodes ?? 0) && (
-                        <small>Catalogue lists {p.expected} episodes · verify numbering</small>
-                      )}
-                    </div>
-                  )}
                 </>
               ) : (
                 <small>{ambiguous ? "Check match" : p.date && Date.parse(p.date) > Date.now() ? "Upcoming" : "Not matched in library"}</small>
@@ -398,7 +415,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
               {p.entry && <Match entry={p.entry} index={index} linked={item} />}
               {!item && !ambiguous && p.entry && <RequestTitle entry={p.entry} />}
             </div>
-            <div className="studio-actions">
+            <div className="studio-actions order-actions">
               {!byRelease && (
                 <>
                   <button className="chip" disabled={!i} aria-label="Move earlier" onClick={() => update(move(parts, i, i - 1))}>
@@ -418,7 +435,8 @@ function Franchises({ index }: { index: IndexEntry[] }) {
                 </button>
               )}
             </div>
-          </div>
+            {item?.type === "Series" && <Seasons key={item.id} id={item.id} record={record} season={p.season} expected={p.expected} />}
+          </section>
         );
       })}
       <div className="studio-actions">
@@ -426,7 +444,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
           <button
             className="chip"
             onClick={() => {
-              families.remove(id, selected);
+              families.remove(id, familyKey);
               open("");
             }}
           >
@@ -437,67 +455,54 @@ function Franchises({ index }: { index: IndexEntry[] }) {
       </div>
       <h2>Add to this franchise</h2>
       <LocalSearch index={index} onChoose={(i) => add([localPart(i)])} label="Add a library title" />
-      <div className="studio-actions">
-        {suggested.slice(0, 8).map((i) => (
-          <button key={i.id} className="chip" onClick={() => add([localPart(i)])}>
-            + {i.name}
+      <details className="anime-lookup" open={!!selectedItem?.anime}>
+        <summary tabIndex={0}>Find related anime</summary>
+        <p>Search AniList for films, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
+        <form
+          className="studio-actions"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setRemote(undefined);
+            setLook(term.trim());
+          }}
+        >
+          <input className="hub-input" aria-label="AniList title" value={term} onChange={(e) => search(e.target.value)} />
+          <button className="chip" type="submit">
+            Search AniList
           </button>
-        ))}
-      </div>
-      <p>Search AniList for films, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
-      <form
-        className="studio-actions"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setRemote(undefined);
-          setLook(term.trim());
-        }}
-      >
-        <input className="hub-input" aria-label="AniList title" value={term} onChange={(e) => search(e.target.value)} />
-        <button className="chip" type="submit">
-          Search AniList
-        </button>
-      </form>
-      {api.isFetching && <p role="status">Loading related titles…</p>}
-      {api.data?.length === 0 && <p>No titles found. Try the original title.</p>}
-      {api.isError && (
-        <button className="chip" onClick={() => void api.refetch()}>
-          Try AniList again
-        </button>
-      )}
-      {remote && api.data?.length ? (
-        <button className="chip is-active" onClick={() => add(api.data.map(makePart))}>
-          Add these {api.data.length} entries
-        </button>
-      ) : null}
-      {api.data?.map((e) => (
-        <div className="hub-line" key={e.key}>
-          <Art name={e.title} url={e.poster} />
-          <div className="hub-grow">
-            <strong>{e.title}</strong>
-            <small>
-              {e.relation} · {e.medium} · {e.year}
-            </small>
+        </form>
+        {api.isFetching && <p role="status">Loading related titles…</p>}
+        {api.data?.length === 0 && <p>No titles found. Try the original title.</p>}
+        {api.isError && (
+          <button className="chip" onClick={() => void api.refetch()}>
+            Try AniList again
+          </button>
+        )}
+        {remote && api.data?.length ? (
+          <button className="chip is-active" onClick={() => add(api.data.map(makePart))}>
+            Add these {api.data.length} entries
+          </button>
+        ) : null}
+        {api.data?.map((e) => (
+          <div className="hub-line" key={e.key}>
+            <Art name={e.title} url={e.poster} />
+            <div className="hub-grow">
+              <strong>{e.title}</strong>
+              <small>
+                {e.relation} · {e.medium} · {e.year}
+              </small>
+            </div>
+            <button className="chip" onClick={() => setRemote(Number(e.ids.anilist))}>
+              Related titles
+            </button>
+            <button className="chip" onClick={() => add([makePart(e)])}>
+              + Add
+            </button>
           </div>
-          <button className="chip" onClick={() => setRemote(Number(e.ids.anilist))}>
-            Related titles
-          </button>
-          <button className="chip" onClick={() => add([makePart(e)])}>
-            + Add
-          </button>
-        </div>
-      ))}
+        ))}
+      </details>
     </>
   );
-}
-function ranges(nums: number[]) {
-  const out: string[] = [];
-  for (let i = 0; i < nums.length; i++) {
-    const n = nums[i];
-    while (nums[i + 1] === nums[i] + 1) i++;
-    out.push("E" + n + (n === nums[i] ? "" : "–" + nums[i]));
-  }
-  return out.join(", ") || "Numbering unavailable";
 }
 export type MatchProps = { entry: TrendEntry; index: IndexEntry[]; linked?: IndexEntry; related?: boolean };
 function Match({ entry, index, linked, related }: MatchProps) {
@@ -536,15 +541,21 @@ function Queue() {
   const q = useQueue();
   return (
     <>
-      <p>A temporary queue for this profile. Use the Play Next button on a title to add it. Played items leave the queue as it advances.</p>
       {!q.ids.length ? (
-        <Link className="chip" to="/search">
-          Find a title
-        </Link>
+        <div className="quiet-state">
+          <strong>Your queue is empty</strong>
+          <p>Choose Play Next on a title to add it to this profile’s queue.</p>
+          <Link className="chip" to="/search">
+            Find a title
+          </Link>
+        </div>
       ) : (
-        <Link className="chip is-active" to={"/play/" + q.ids[0] + "?queue=1"}>
-          Play queue
-        </Link>
+        <>
+          <p>Played items leave this profile’s queue as it advances.</p>
+          <Link className="chip is-active" to={"/play/" + q.ids[0] + "?queue=1"}>
+            Play queue
+          </Link>
+        </>
       )}
       {q.ids.map((k, i) => (
         <div className="hub-line" key={k}>

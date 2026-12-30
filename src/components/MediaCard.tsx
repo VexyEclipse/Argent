@@ -287,7 +287,22 @@ export const MediaCard = memo(function MediaCard({
       onTouchEnd={endPress}
       onTouchCancel={endPress}
     >
-      <Link to={to} className="card__link" title={previews && platform === "desktop" ? undefined : shown.Name} aria-pressed={selecting ? selected : undefined}>
+      <Link
+        to={to}
+        className="card__link"
+        title={previews && platform === "desktop" ? undefined : shown.Name}
+        aria-label={[
+          title,
+          sub,
+          caption,
+          played ? "Watched" : unplayed ? unplayed + " unwatched" : "",
+          score ? "Rated " + score + " out of 10" : "",
+          progress > 0 && progress < 100 ? Math.round(progress) + "% watched" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        aria-pressed={selecting ? selected : undefined}
+      >
         <div className="card__media">
           {selecting && (
             <span className="card__select" aria-hidden="true">

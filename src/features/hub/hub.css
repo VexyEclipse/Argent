@@ -804,3 +804,309 @@ html[data-platform="tv"] .poster-grid {
     transition: none;
   }
 }
+
+/* Keep the poster, metadata, explanation, action and disclosure on shared rows.
+   Older WebViews reserve line heights when subgrid is unavailable. */
+.hub .suggestion-meta,
+.hub .suggestion .why {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@supports (grid-template-rows: subgrid) {
+  .hub .discovery {
+    row-gap: 0;
+  }
+  .discovery .suggestion {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 5;
+    grid-template-columns: minmax(0, 1fr);
+    align-self: stretch;
+    align-items: start;
+    padding-bottom: clamp(14px, 1.8vw, 28px);
+  }
+  .suggestion .add-choice {
+    align-self: stretch;
+  }
+}
+@supports not (grid-template-rows: subgrid) {
+  .suggestion .poster-link strong {
+    min-height: 2.7em;
+  }
+  .suggestion .why,
+  .suggestion .suggestion-meta {
+    min-height: 3.1em;
+  }
+}
+.hub .add-choice {
+  min-height: 40px;
+}
+.hub .more-actions > summary {
+  padding: 10px 0;
+  margin: 0;
+  color: var(--text-3);
+}
+.hub .more-actions[open] {
+  margin: 0;
+}
+.hub .more-actions > summary:hover,
+.hub .more-actions[open] > summary {
+  color: var(--text-1);
+}
+.feed-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  color: var(--text-2);
+  font-size: 0.92em;
+}
+.story-grid,
+.short-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr));
+  gap: 10px;
+}
+.story,
+.short-guide > div {
+  min-width: 0;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px;
+  background: linear-gradient(120deg, var(--bg-2), var(--bg-1));
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+}
+.story .shelf-art {
+  width: 62px;
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+.story > div {
+  min-width: 0;
+}
+a.story:hover,
+.season-choices button:hover,
+.season-toggle:hover {
+  background: var(--bg-3);
+}
+.story small:first-child,
+.short-guide small {
+  color: var(--text-3);
+}
+.story .story-owned {
+  color: var(--silver-100);
+}
+.story .story-owned::before {
+  content: "✓ ";
+  color: #a7d5bc;
+}
+.hub .web-series summary,
+.hub .anime-lookup summary {
+  padding: 10px 0;
+  font-size: 0.96em;
+}
+.web-series > small {
+  margin-top: 10px;
+}
+.hub .part-line {
+  display: grid;
+  grid-template-columns: 64px auto minmax(0, 1fr) auto;
+  gap: 12px 16px;
+  padding: 16px;
+  align-items: center;
+}
+.hub .part-line .shelf-art {
+  width: 100%;
+}
+.part-line .hub-grow {
+  min-width: 0;
+}
+.part-line .link-button {
+  font-size: 0.89em;
+}
+.order-actions {
+  justify-content: flex-end;
+}
+.hub .order-actions .chip[aria-label] {
+  min-width: 36px;
+  padding: 0;
+}
+.season-report {
+  grid-column: 3/-1;
+  min-width: 0;
+}
+.season-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: rgb(255 255 255/0.05);
+  font-size: 0.9em;
+  color: var(--silver-100);
+  font-variant-numeric: tabular-nums;
+}
+.season-toggle > span:first-child {
+  flex: 1;
+}
+.season-toggle > span:last-child {
+  font-size: 1.3em;
+}
+.season-report .shelf-meter {
+  margin: 6px 0 0;
+  max-width: none;
+  height: 3px;
+}
+.season-body {
+  padding-block: 14px 4px;
+}
+.season-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.season-choices button {
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font-size: 0.93em;
+}
+.season-choices button[aria-pressed="true"] {
+  border-color: var(--silver-300);
+  background: var(--bg-4);
+}
+.season-choices strong {
+  margin: 0;
+}
+.season-report .gap-badge {
+  color: #e5c290;
+  font-size: 0.86em;
+}
+.episode-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(55px, 1fr));
+  gap: 6px;
+  margin-block: 12px;
+}
+.episode-tiles span {
+  text-align: center;
+  background: var(--bg-3);
+  border-radius: var(--radius-sm);
+  padding: 8px 0;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+.episode-tiles .is-watched {
+  color: #b4dec3;
+  background: rgb(98 168 124/0.16);
+}
+.hub .order-actions:empty {
+  display: none;
+}
+@media (max-width: 920px) {
+  .hub .part-line {
+    grid-template-columns: 58px auto minmax(0, 1fr);
+    padding: 12px;
+    gap: 12px;
+  }
+  .hub .part-line .order-actions {
+    grid-column: 1/-1;
+    grid-row: 3;
+    justify-content: start;
+    gap: 6px;
+  }
+  .hub .part-line .order-actions .chip {
+    font-size: 0.85em;
+    padding-inline: 9px;
+  }
+  .season-report {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 480px) {
+  .hub .season-toggle {
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .season-toggle > span:first-child {
+    flex-basis: 160px;
+  }
+  .story-grid {
+    grid-template-columns: 1fr;
+  }
+  .story .shelf-art {
+    width: 46px;
+  }
+  .story strong {
+    margin: 2px 0;
+  }
+  .hub .story {
+    padding: 9px 10px;
+    gap: 12px;
+  }
+}
+
+.hub .season-picker {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.hub .season-picker.compact-only {
+  display: none;
+}
+@media (max-width: 760px) {
+  .page.hub {
+    padding-top: calc(var(--nav-h) + 12px);
+  }
+  .hub .shelf-tools {
+    margin: 14px 0;
+  }
+  .hub .hub-tabs {
+    padding-top: 0;
+  }
+  .hub-tabs {
+    margin: 10px 0 16px;
+  }
+}
+@media (max-width: 560px) {
+  .hub-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+  }
+  .hub-heading > div {
+    display: contents;
+  }
+  .hub-heading .eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+  .hub-heading > button.chip {
+    grid-column: 2;
+    grid-row: 1;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .hub-heading h1 {
+    grid-column: 1/-1;
+    margin: 0;
+    font-size: 29px;
+  }
+  .hub .season-choices {
+    display: none;
+  }
+  .hub .season-picker.compact-only {
+    display: block;
+  }
+}

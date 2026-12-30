@@ -1,45 +1,57 @@
-import { useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useEffect, useRef, useMemo, useState, useSyncExternalStore, type ReactNode, type ComponentType } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import type { IndexEntry } from "@/api/libraryIndex";
 import { libraryQuery } from "@/features/recommendations/data";
-import { useRecommendations } from "@/features/recommendations/useRecommendations";
 import { readRatings, subscribeRatings } from "@/features/ratings/store";
 import { ExternalSheet } from "@/features/trending/ExternalCard";
-import { getTrending, keyPrint, useTmdbKey } from "@/features/trending/store";
+import { popularPage, getTrending, keyPrint, useTmdbKey } from "@/features/trending/store";
 import type { TrendEntry, TrendKind } from "@/features/trending/logic";
-import { catalogue, matches, taste } from "./catalogue";
+import { cataloguePage, matches, taste } from "./catalogue";
 import { additions, links, muted, plans, reactions, reactKinds } from "./state";
 import { Art } from "./Presentation";
 import type { MatchProps } from "./Hub";
 
-function useFeed(kind: TrendKind, key: string) {
-  return useQuery({
-    queryKey: ["trending", kind, kind === "anime" ? "" : keyPrint(key)],
-    queryFn: () => getTrending(kind, key),
-    enabled: kind === "anime" || !!key,
+type Batch = { entries: TrendEntry[]; more: boolean };
+function useFeed(kind: TrendKind, key: string, theme: string, enabled: boolean) {
+  const credential = kind === "anime" ? "" : keyPrint(key);
+  return useInfiniteQuery({
+    queryKey: ["hub", "for-you", kind, credential, theme],
+    initialPageParam: theme ? 1 : 0,
+    queryFn: async ({ pageParam, signal }): Promise<Batch> => {
+      if (!pageParam) return { entries: await getTrending(kind, key), more: true };
+      if (kind === "anime") return cataloguePage({ page: pageParam, tag: theme === "All" ? undefined : theme || undefined }, signal);
+      return popularPage(kind, key, pageParam, signal);
+    },
+    getNextPageParam: (last, pages, n) => {
+      if (!last.more) return undefined;
+      // Guard against a catalogue returning the same page indefinitely.
+      if (
+        n > 1 &&
+        last.entries.map((e) => e.key).join() ===
+          pages
+            .at(-2)
+            ?.entries.map((e) => e.key)
+            .join()
+      )
+        return undefined;
+      return n + 1;
+    },
+    enabled,
     staleTime: 3600000,
     retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 
-function InLibrary() {
-  const picks = useRecommendations();
-  const titles = picks.data?.recommended ?? [];
-  if (!titles.length) return null;
+function MoreOptions({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section>
-      <h2>Ready to watch in your library</h2>
-      <div className="poster-grid">
-        {titles.slice(0, 12).map(({ item }) => (
-          <Link key={item.Id} to={"/details/" + item.Id} className="poster-link">
-            <Art id={item.Id} name={item.Name} />
-            <strong>{item.Name}</strong>
-          </Link>
-        ))}
-      </div>
-    </section>
+    <details className="more-actions" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary tabIndex={0}>More options</summary>
+      {open && children}
+    </details>
   );
 }
 
@@ -54,45 +66,61 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
   const library = useQuery(libraryQuery(id));
   const [view, setView] = useState("For you");
   const [tag, setTag] = useState("");
-  const [page, setPage] = useState(0);
+
   const [open, show] = useState<TrendEntry>();
   const [filter, setFilter] = useState("");
   const [originals, setOriginals] = useState(false);
-  const anime = useFeed("anime", "");
-  const movies = useFeed("movies", key);
-  const series = useFeed("series", key);
-  const feeds = key ? [anime, movies, series] : [anime];
-  const more = useQuery({
-    queryKey: ["hub", "browse", tag, page],
-    queryFn: ({ signal }) => catalogue({ page, tag: tag || undefined }, signal),
-    enabled: page > 0,
-    retry: false,
-    staleTime: 3600000,
-  });
+  const adding = view === "To Be Added";
+  const include = (kind: string) => !adding && (!filter || filter === kind) && (kind === "anime" || (!!key && !tag));
+  const anime = useFeed("anime", "", tag, include("anime"));
+  const movies = useFeed("movies", key, "", include("movies"));
+  const series = useFeed("series", key, "", include("series"));
+  const feeds = [anime, movies, series].filter((q) => q.isEnabled);
+  const pending = feeds.some((q) => q.isFetching);
+  const failed = feeds.filter((q) => q.isError);
+  const more = feeds.some((q) => q.hasNextPage && !q.isError);
+  const load = () => {
+    for (const q of feeds) if (q.hasNextPage && !q.isFetching && !q.isError) void q.fetchNextPage({ cancelRefetch: false });
+  };
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = end.current;
+    if (!target || !more || pending || adding || open || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) load();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [more, pending, adding, open, anime.data, movies.data, series.data, filter, tag, key]);
   const lookup = useMemo(() => matches(index, owned), [index, owned]);
   const rank = useMemo(() => taste(library.data ?? [], scores, votes), [library.data, scores, votes]);
-  const results = useMemo(() => {
-    const incoming: TrendEntry[] = page ? (more.data ?? []) : [...(anime.data ?? []), ...(key ? (movies.data ?? []) : []), ...(key ? (series.data ?? []) : [])];
-    const distinct = new Map<string, TrendEntry>();
-    for (const e of incoming) {
-      if (muted(votes[e.key]) || (originals && e.related.anilist.length)) continue;
-      const k = e.format + "|" + e.year + "|" + e.title.toLowerCase();
-      if (!distinct.has(k)) distinct.set(k, e);
+  const queue = useMemo(() => Object.values(saved).sort((a, b) => b.at - a.at), [saved]);
+  const list = useMemo(() => {
+    const describe = (e: TrendEntry) => ({ e, ...lookup(e), ...rank(e) });
+    if (adding) return queue.filter(({ entry }) => !filter || entry.kind === filter).map(({ entry }) => describe(entry));
+    const sources = feeds.map((q) => q.data?.pages ?? []);
+    const rows: ReturnType<typeof describe>[] = [];
+    const ids = new Set<string>(),
+      names = new Set<string>();
+    // Rank within each batch so appending more picks never moves earlier cards.
+    for (let i = 0; i < Math.max(0, ...sources.map((s) => s.length)); i++) {
+      const batch: typeof rows = [];
+      for (const source of sources)
+        for (const e of source[i]?.entries ?? []) {
+          const name = e.format + "|" + e.year + "|" + e.title.toLowerCase();
+          if (ids.has(e.key) || names.has(name) || muted(votes[e.key]) || (originals && e.related.anilist.length)) continue;
+          ids.add(e.key);
+          names.add(name);
+          const info = describe(e);
+          if (!info.id && !info.uncertain) batch.push(info);
+        }
+      rows.push(...batch.sort((a, b) => b.score - a.score));
     }
-    return [...distinct.values()]
-      .map((e) => ({ e, ...lookup(e), ...rank(e) }))
-      .filter((v) => !v.id)
-      .sort((a, b) => b.score - a.score);
-  }, [page, more.data, anime.data, movies.data, series.data, key, votes, originals, lookup, rank]);
-  const adding = view === "To Be Added";
-  const uncertain = results.filter((v) => v.uncertain).length;
-  const queue = Object.values(saved).sort((a, b) => b.at - a.at);
-  const list = (
-    adding ? queue.map(({ entry: e }) => ({ e, ...lookup(e), ...rank(e) })) : results.filter((v) => !!v.uncertain === (view === "Check matches"))
-  ).filter(({ e }) => !filter || e.kind === filter);
-  const queries = page ? [more] : feeds;
-  const pending = queries.some((q) => q.isFetching);
-  const failed = queries.some((q) => q.isError);
+    return rows;
+  }, [adding, queue, filter, tag, key, anime.data, movies.data, series.data, votes, originals, lookup, rank]);
   const toggle = (e: TrendEntry) => (saved[e.key] ? additions.remove(id, e.key) : additions.set(id, e.key, { entry: e, date: e.date, at: Date.now() }));
   function change(v: string) {
     setView(v);
@@ -101,13 +129,13 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
   return (
     <>
       <div className="studio-actions shelf-tools">
-        {["For you", "To Be Added", ...(uncertain || view === "Check matches" ? ["Check matches"] : [])].map((v) => (
+        {["For you", "To Be Added"].map((v) => (
           <button key={v} className="chip" aria-pressed={view === v} onClick={() => change(v)}>
             {v}
-            {v === "To Be Added" ? " · " + queue.length : v === "Check matches" ? " · " + uncertain : ""}
+            {v === "To Be Added" ? " · " + queue.length : ""}
           </button>
         ))}
-        {(!page || adding) && (key || adding) && (
+        {(!tag || adding) && (key || adding) && (
           <select className="select select--compact" value={filter} aria-label="Media type" onChange={(ev) => setFilter(ev.target.value)}>
             <option value="">All media</option>
             <option value="anime">Anime</option>
@@ -120,15 +148,14 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
             <select
               aria-label="Anime theme"
               className="select select--compact"
-              value={page ? tag || "All" : "Trending"}
+              value={tag}
               onChange={(ev) => {
                 const v = ev.target.value;
-                setTag(v === "All" || v === "Trending" ? "" : v);
-                setPage(v === "Trending" ? 0 : 1);
+                setTag(v);
                 change("For you");
               }}
             >
-              <option value="Trending">Trending</option>
+              <option value="">All themes</option>
               <option value="All">Popular anime</option>
               {["Isekai", "Reincarnation", "Time Travel", "Magic", "Video Games"].map((t) => (
                 <option key={t}>{t}</option>
@@ -140,31 +167,10 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
           </>
         )}
       </div>
-      {!adding && failed && (
-        <button
-          className="chip"
-          onClick={() =>
-            queries.forEach((q) => {
-              if (q.isError) void q.refetch();
-            })
-          }
-        >
-          Some suggestions are unavailable · Retry
-        </button>
-      )}
-      {!adding && !list.length && pending && <p role="status">Finding titles for you…</p>}
-      {!list.length && (adding || !pending) && (
+      {!list.length && (adding || (!pending && !more && !failed.length)) && (
         <div className="quiet-state">
-          <strong>
-            {filter
-              ? "No titles in this category"
-              : adding
-                ? "Your list is empty"
-                : view === "Check matches"
-                  ? "No matches need review"
-                  : "No new titles in this selection"}
-          </strong>
-          <p>{adding ? "Save titles from For you to keep track of what to add next." : "Try a different theme or browse another page."}</p>
+          <strong>{filter ? "No titles in this category" : adding ? "Your list is empty" : "No new titles in this selection"}</strong>
+          <p>{adding ? "Save titles from For you to keep track of what to add next." : "Try another theme or include sequels."}</p>
           {adding && (
             <button className="chip" onClick={() => change("For you")}>
               Explore suggestions
@@ -172,28 +178,32 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
           )}
         </div>
       )}
-      <div className="poster-grid discovery" data-nav-row>
+      <div className="poster-grid discovery">
         {list.map(({ e, id: local, why, related, uncertain }) => {
           const inList = !!saved[e.key];
           return (
             <article className="suggestion" key={e.key}>
-              <button className="poster-link" onClick={() => show(e)}>
+              <button className="poster-link" title={e.title} onClick={() => show(e)}>
                 <Art url={e.poster ?? e.backdrop} name={e.title} />
                 {e.score != null && <span className="poster-score">★ {e.score.toFixed(1)}</span>}
                 <strong>{e.title}</strong>
               </button>
-              <small>{[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Film" : "Series", e.genres[0]].filter(Boolean).join(" · ")}</small>
-              <small className="why">{local ? "Now in your library" : why}</small>
-              {local && (
-                <Link className="chip" to={"/details/" + local}>
-                  Open title
-                </Link>
-              )}
+              <small className="suggestion-meta">
+                {[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Film" : "Series", e.genres[0]].filter(Boolean).join(" · ")}
+              </small>
+              <small className="why">
+                {local ? (
+                  <Link className="link-button" to={"/details/" + local}>
+                    Open in library
+                  </Link>
+                ) : (
+                  why
+                )}
+              </small>
               <button className="chip add-choice" aria-pressed={inList} onClick={() => toggle(e)}>
                 {inList ? (adding ? "Remove from list" : "✓ Added") : "+ To Be Added"}
               </button>
-              <details className="more-actions">
-                <summary tabIndex={0}>More options</summary>
+              <MoreOptions>
                 <button className="chip" disabled={!!followed[e.key]} onClick={() => plans.set(id, e.key, { entry: e, date: e.date, state: "Saved" })}>
                   {followed[e.key]?.state ?? "+ Calendar"}
                 </button>
@@ -217,38 +227,30 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
                     Related library title
                   </Link>
                 )}
-                <Match entry={e} index={index} related={!!uncertain} linked={index.find((i) => i.id === (local ?? related))} />
-              </details>
+                <Match entry={e} index={index} related={!!uncertain} linked={local || related ? index.find((i) => i.id === (local ?? related)) : undefined} />
+              </MoreOptions>
             </article>
           );
         })}
       </div>
-      {!adding && !filter && (
-        <div className="studio-actions">
-          {page > 0 && (
-            <button
-              className="chip"
-              onClick={() => {
-                setPage(page - 1);
-                change("For you");
-              }}
-            >
-              {page === 1 ? "Back to trending" : "Previous"}
+      {!adding && (
+        <div className="feed-end" ref={end}>
+          {!!failed.length && (
+            <button className="chip" onClick={() => failed.forEach((q) => (q.isFetchNextPageError ? void q.fetchNextPage() : void q.refetch()))}>
+              Some suggestions are unavailable · Retry
             </button>
           )}
-          <button
-            className="chip"
-            disabled={!!page && (more.isFetching || more.data?.length === 0)}
-            onClick={() => {
-              setPage(page + 1);
-              change("For you");
-            }}
-          >
-            {page ? "Next page" : "Explore more anime"}
-          </button>
+          {pending ? (
+            <span role="status">{list.length ? "Loading more suggestions…" : "Finding titles for you…"}</span>
+          ) : more ? (
+            <button className="chip" onClick={load}>
+              Load more
+            </button>
+          ) : !failed.length && !!list.length ? (
+            <span role="status">You’ve reached the end</span>
+          ) : null}
         </div>
       )}
-      {!adding && !pending && !list.length && !filter && view === "For you" && <InLibrary />}
       {open && <ExternalSheet entry={open} onClose={() => show(undefined)} />}
     </>
   );
