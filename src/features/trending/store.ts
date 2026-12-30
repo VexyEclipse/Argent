@@ -163,26 +163,50 @@ function tmdbLanguage() {
   return /^[a-z]{2}(-[A-Z]{2})?$/.test(lang) ? lang : "en-US";
 }
 
-async function tmdb(path: string, key: string, query: Record<string, string> = {}): Promise<unknown> {
+async function tmdb(path: string, key: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<unknown> {
   const bearer = isBearerToken(key);
   const params = new URLSearchParams({ language: tmdbLanguage(), ...query });
   if (!bearer) params.set("api_key", key);
   const response = await fetch(`${TMDB}${path}?${params}`, {
     ...quiet,
     headers: bearer ? { Authorization: `Bearer ${key}`, Accept: "application/json" } : { Accept: "application/json" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
   });
   if (response.status === 401) throw new TmdbKeyError("TMDB didn't accept the key");
   if (!response.ok) throw new Error(`TMDB ${response.status}`);
   return response.json();
 }
 
+// Continue Discover without changing the shared, cached Home trending lists.
+export async function popularPage(kind: "movies" | "series", key: string, page: number, signal: AbortSignal) {
+  const type = kind === "movies" ? "movie" : "tv";
+  const [data, genres] = await Promise.all([
+    tmdb("/" + type + "/popular", key, { page: String(page) }, signal) as Promise<{ total_pages?: number; results?: unknown[] }>,
+    genreNames(kind, key),
+  ]);
+  if (!Array.isArray(data?.results)) throw new Error("Missing catalogue page");
+  return { entries: parseTmdb(data, kind, genres), more: data.results.length > 0 && page < Math.min(500, data.total_pages ?? 500) };
+}
+
+const genreLists = new Map<string, Promise<Record<number, string>>>();
+function genreNames(kind: "movies" | "series", key: string) {
+  const lang = tmdbLanguage(),
+    slot = kind + ":" + lang + ":" + keyPrint(key);
+  const cached = genreLists.get(slot);
+  if (cached) return cached;
+  const request = tmdb("/genre/" + (kind === "movies" ? "movie" : "tv") + "/list", key)
+    .then(parseTmdbGenres)
+    .catch(() => {
+      genreLists.delete(slot);
+      return {};
+    });
+  genreLists.set(slot, request);
+  return request;
+}
 async function fetchTmdb(kind: "movies" | "series", key: string): Promise<TrendEntry[]> {
   const type = kind === "movies" ? "movie" : "tv";
   const [genres, page1, page2] = await Promise.all([
-    tmdb(`/genre/${type}/list`, key)
-      .then(parseTmdbGenres)
-      .catch(() => ({})),
+    genreNames(kind, key),
     tmdb(`/trending/${type}/week`, key, { page: "1" }),
     tmdb(`/trending/${type}/week`, key, { page: "2" }).catch(() => null),
   ]);

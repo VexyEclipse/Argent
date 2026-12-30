@@ -21,6 +21,11 @@ const assert = require("node:assert/strict");
       "Pine Island",
       "Blue Echo",
       "The Long Way",
+      "Dragon Ball",
+      "Dragon Ball Z",
+      "The Walking Dead",
+      "Fear the Walking Dead",
+      "The Walking Dead: Dead City",
     ].map((Name, i) => ({
       Id: "a" + i,
       Name,
@@ -165,10 +170,23 @@ const assert = require("node:assert/strict");
             status: "FINISHED",
             startDate: { year: 2010, month: 12, day: 11 },
           });
+          const vars = req.postDataJSON().variables;
+          const media = [{ ...node(1, "GATE"), relations: { edges: [{ relationType: "SEQUEL", node: node(3, "Future World") }] } }, node(2, "First World")];
           const data = {
             data: {
               Page: {
-                media: [{ ...node(1, "GATE"), relations: { edges: [{ relationType: "SEQUEL", node: node(3, "Future World") }] } }, node(2, "First World")],
+                pageInfo: { hasNextPage: vars.page === 1 },
+                media: vars.n
+                  ? [
+                      ...media,
+                      { ...node(5, "Ambiguous Pick"), relations: { edges: [{ relationType: "PREQUEL", node: node(1, "GATE") }] } },
+                      ...Array.from({ length: 28 }, (_, i) =>
+                        node(40 + i, (i % 2 ? "Short " : "An especially long title to test wrapping across multiple lines ") + i),
+                      ),
+                    ]
+                  : vars.page && !vars.text && !vars.id
+                    ? [node(2, "First World"), node(200 + vars.page, "More ideas " + vars.page)]
+                    : media,
               },
             },
           };
@@ -323,7 +341,15 @@ const assert = require("node:assert/strict");
           console.log(platform, "OK", word);
         };
         try {
+          await go("/hub?id=a16");
+          await check("3 of 7 shows in library");
+          assert.equal(await page.locator(".story-grid .story").count(), 7);
+          await go("/hub?id=a14");
+          await check("Dragon Ball Z");
           await go("/hub?id=a0");
+          await page.locator(".season-toggle").first().click();
+          await check("Season 1 · 4 episodes");
+          await check("Check numbering · S1 E04");
           await btn("Save franchise").click();
           await check("Saved");
           await btn("Search AniList").click();
@@ -343,8 +369,26 @@ const assert = require("node:assert/strict");
 
           await check("First World");
           const list = await page.locator(".discovery").innerText();
-          if (list.includes("GATE")) throw Error("owned work shown");
-          console.log("Owned title filtered");
+          if (list.includes("GATE") || list.includes("Ambiguous Pick")) throw Error("owned or uncertain work shown");
+          assert.equal(await page.getByText("Check matches", { exact: true }).count(), 0);
+          const offsets = await page.locator(".suggestion").evaluateAll((cards) => {
+            const rows = new Map();
+            for (const card of cards) {
+              const y = card.getBoundingClientRect().top;
+              const pos = card.querySelector(".add-choice").getBoundingClientRect().top;
+              if (!rows.has(y)) rows.set(y, []);
+              rows.get(y).push(pos);
+            }
+            return Array.from(rows.values(), (positions) => Math.max(...positions) - Math.min(...positions));
+          });
+          assert.ok(offsets.length > 1 && offsets.every((diff) => diff < 1));
+          for (const n of [1, 2]) {
+            await page.locator(".feed-end").evaluate((el) => el.scrollIntoView());
+            await check("More ideas " + n);
+          }
+          await check("You’ve reached the end");
+          assert.equal(await page.locator(".discovery .poster-link").getByText("First World", { exact: true }).count(), 1);
+          console.log("Owned title filtered, aligned buttons and pagination verified");
           await btn("+ To Be Added").first().click();
           await go("/hub/discover");
           await btn("To Be Added · 1").click();

@@ -1,4 +1,5 @@
 import { Art, Meter, Spotlight } from "./Presentation";
+import { counted } from "./franchises";
 import { dayKey } from "./dates";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
@@ -9,8 +10,8 @@ import { evaluate, type Ranking } from "@/features/recommendations/evaluation";
 import { useAuth } from "@/auth/AuthProvider";
 import { useVault, useVaultMeta, useCheckStatus, checkVault, resetInventory } from "@/features/vault/store";
 import { normaliseTitle } from "@/api/titles";
-import { conflict, statusOf } from "@/features/vault/logic";
-import { inventoryLabel } from "@/features/vault/inventory";
+import { conflict, statusOf, shortSeasons, seasonLabel } from "@/features/vault/logic";
+import { gaps as checkGaps } from "@/features/vault/inventory";
 import { readRatings, relinkRatings, subscribeRatings } from "@/features/ratings/store";
 import { readFeedback, subscribeFeedback, undoDismiss } from "@/features/recommendations/feedback";
 import { relinkWatchlist } from "@/features/watchlist/store";
@@ -311,20 +312,47 @@ export function GapList() {
   return (
     <section>
       <h2>Episode gaps · {short.length}</h2>
-      {short.map(([k, v]) => (
-        <div className="hub-line" key={k}>
-          <Art id={v.id} name={v.name} tag={v.tag} />
-          <Link className="hub-grow" to={"/details/" + v.id}>
-            <strong>{v.name}</strong>
-            <small>{inventoryLabel(v) || "Season count decreased"}</small>
-          </Link>
-          {v.peak || v.prior ? (
-            <button className="chip" onClick={() => resetInventory(id, v.id)}>
-              Accept current counts
-            </button>
-          ) : null}
-        </div>
-      ))}
+      {short.map(([k, v]) => {
+        const { lost, possible, percent } = checkGaps(v.inventory, v.prior);
+        const smaller = shortSeasons(v);
+        const label = [
+          lost.length ? counted(lost.length, "missing episode") : null,
+          possible.length ? counted(possible.length, "numbering gap") : null,
+          !lost.length && smaller.length ? counted(smaller.length, "shorter season") : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <div className="hub-line" key={k}>
+            <Art id={v.id} name={v.name} tag={v.tag} />
+            <div className="hub-grow">
+              <Link to={"/details/" + v.id}>
+                <strong>{v.name}</strong>
+              </Link>
+              {label ? (
+                <details>
+                  <summary tabIndex={0}>{label}</summary>
+                  {smaller.map((s) => (
+                    <small key={s.season}>
+                      {seasonLabel(s.season)} · {s.now} of {s.had} episodes
+                    </small>
+                  ))}
+                  {!!lost.length && <small>Previously available · {lost.join(", ")}</small>}
+                  {!!possible.length && <small>Check numbering · {possible.join(", ")}</small>}
+                </details>
+              ) : (
+                <small>Episode count decreased</small>
+              )}
+              {percent !== undefined && <small>{percent}% of known episodes</small>}
+            </div>
+            {v.peak || v.prior ? (
+              <button className="chip" onClick={() => resetInventory(id, v.id)}>
+                Accept current counts
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
     </section>
   );
 }

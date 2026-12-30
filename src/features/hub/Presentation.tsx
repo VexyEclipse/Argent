@@ -12,6 +12,8 @@ export function ArtProvider({ id, children }: { id: string; children: ReactNode 
   return <LibraryArt.Provider value={items}>{children}</LibraryArt.Provider>;
 }
 
+export const useLibraryItems = () => useContext(LibraryArt);
+
 type ArtProps = { id?: string; name: string; url?: string; wide?: boolean; tag?: string; item?: BaseItem };
 export function Art({ id, name, url, wide, tag, item }: ArtProps) {
   const items = useContext(LibraryArt);
