@@ -1,0 +1,101 @@
+name: Package Argent 0.8.47
+on:
+  push:
+    branches: [package-0.8.47]
+permissions:
+  contents: read
+env:
+  ARGENT_REVISION: d1eabb20b43da77043619f2f18eeda490e40f86a
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ARGENT_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run desktop:pack -- --publish never
+      - run: node scripts/verify-windows.cjs
+      - name: Check installer metadata and desktop startup
+        shell: pwsh
+        run: |
+          $file = Get-Item release/Argent-Setup-0.8.47.exe
+          $meta = Get-Content release/latest.yml
+          $hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($file.FullName)))
+          foreach ($line in 'version: 0.8.47', "path: $($file.Name)", "sha512: $hash", "    size: $($file.Length)") {
+            if ($meta -cnotcontains $line) {throw "Mismatch in latest.yml"}
+          }
+          $bin = Resolve-Path 'release/win-unpacked/Argent.exe'
+          $app = Start-Process -FilePath $bin -WindowStyle Hidden -ArgumentList '--disable-gpu' -PassThru
+          try {
+            for ($i=0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Argent exited early ($($app.ExitCode))" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+            }
+            if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'No responsive Argent window' }
+            Write-Output "Responsive desktop window $($app.MainWindowTitle)"
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true) }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-847
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            release/Argent-Setup-0.8.47.exe
+            release/Argent-Setup-0.8.47.exe.blockmap
+            release/latest.yml
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ARGENT_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm run build
+      - name: Package the public web files
+        run: |
+          test "$(node -p "require('./package.json').version")" = 0.8.47
+          cd dist
+          zip -q -r ../Argent-0.8.47-web.zip assets index.html apple-touch-icon.png icon-512.png jellyfin-silver.svg manifest.json -x '*.map'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-847
+          compression-level: 0
+          path: Argent-0.8.47-web.zip
+      - name: Build Android for local release signing
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../candidate.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-847
+          compression-level: 0
+          if-no-files-found: error
+          path: candidate.apk
+
