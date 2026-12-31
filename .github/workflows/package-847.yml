@@ -34,20 +34,31 @@ jobs:
           foreach ($line in 'version: 0.8.47', "path: $($file.Name)", "sha512: $hash", "    size: $($file.Length)") {
             if ($meta -cnotcontains $line) {throw "Mismatch in latest.yml"}
           }
-          $bin = Resolve-Path 'release/win-unpacked/Argent.exe'
-          $app = Start-Process -FilePath $bin -WindowStyle Hidden -ArgumentList '--disable-gpu' -PassThru
-          try {
-            for ($i=0; $i -lt 45; $i++) {
-              Start-Sleep -Seconds 1
-              $app.Refresh()
-              if ($app.HasExited) { throw "Argent exited early ($($app.ExitCode))" }
-              if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
-            }
-            if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'No responsive Argent window' }
-            Write-Output "Responsive desktop window $($app.MainWindowTitle)"
-          } finally {
-            if (!$app.HasExited) { $app.Kill($true) }
-          }
+      - name: Verify that the packaged Electron app renders and accepts input
+        shell: pwsh
+        run: |
+          @'
+          const { _electron } = require("playwright-core");
+          const path = require("node:path");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const app = await _electron.launch({
+              executablePath: path.resolve("release/win-unpacked/Argent.exe"),
+              args: ["--disable-gpu"],
+              timeout: 45000
+            });
+            try {
+              const page = await app.firstWindow({ timeout: 45000 });
+              page.on("pageerror", e => console.error(e.message));
+              await page.getByRole("heading", { name: "Connect to your server" }).waitFor({ timeout: 30000 });
+              const input = page.getByLabel("Server address");
+              await input.fill("https://test.invalid");
+              assert.equal(await input.inputValue(), "https://test.invalid");
+              assert.equal(await app.evaluate(({ app }) => app.getVersion()), "0.8.47");
+              console.log("The packaged Argent 0.8.47 sign-in screen accepted input.");
+            } finally { await app.close(); }
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          '@ | node
       - uses: actions/upload-artifact@v4
         with:
           name: windows-847
