@@ -1,9 +1,8 @@
-import { Art, Meter, Spotlight } from "./Presentation";
+import { Art, Meter, Spotlight, useArtItems } from "./Presentation";
 import { counted } from "./franchises";
 import { dayKey } from "./dates";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import { client, getSeasons } from "@/api/jellyfin";
 import { accountStorage } from "@/api/pending";
 import { evaluate, type Ranking } from "@/features/recommendations/evaluation";
@@ -17,9 +16,8 @@ import { readFeedback, subscribeFeedback, undoDismiss } from "@/features/recomme
 import { relinkWatchlist } from "@/features/watchlist/store";
 import { relinkReminder } from "@/features/upcoming/reminders";
 import { relinkSkips } from "@/features/player/learnedSkips";
-import { collectTracks } from "@/features/search/tracks";
+import { useTracks } from "@/features/search/useTracks";
 import { download } from "@/features/ratings/transfer";
-import { libraryQuery } from "@/features/recommendations/data";
 import type { IndexEntry } from "@/api/libraryIndex";
 import { reactions, links } from "./state";
 import { saveSessions, readSessions, historyKey, type Session } from "./history";
@@ -30,10 +28,9 @@ export function History() {
   const [rows, set] = useState(() => readSessions(key));
   const [error, warn] = useState(false);
   const [year, choose] = useState("All");
-  const metadata = useQuery(libraryQuery(id));
-  const byId = new Map(metadata.data?.map((i) => [i.Id, i]));
   const filtered = rows.filter((s) => year === "All" || new Date(s.at).getFullYear() === Number(year));
   const [limit, more] = useState(24);
+  const byId = useArtItems(filtered.filter((s, i) => i < limit || !s.genres.length || !s.studios.length).map(s => s.parent ?? s.id));
   const hours = filtered.reduce((n, r) => n + r.seconds, 0) / 3600;
   const top = (key: "genres" | "studios") => {
     const totals = new Map<string, number>();
@@ -142,7 +139,7 @@ export function History() {
             <h3 className="day-label">{new Date(s.at).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</h3>
           )}
           <div className="hub-line session-row">
-            <Art id={s.parent ?? s.id} name={s.title} wide />
+            <Art item={byId.get(s.parent ?? s.id)} id={s.parent ?? s.id} name={s.title} wide />
             <div className="hub-grow">
               <Link to={"/details/" + s.id}>
                 <strong>{s.title}</strong>
@@ -364,7 +361,7 @@ export function Health() {
   const status = useCheckStatus();
   const [scan, start] = useState(false);
   const [language, setLanguage] = useState("eng");
-  const tracks = useQuery({ queryKey: ["hub", "tracks", id], queryFn: ({ signal }) => collectTracks(signal), enabled: scan, retry: false, staleTime: 600000 });
+  const tracks = useTracks(scan);
   const rows = useMemo(() => Object.values(vault.entries).filter((v) => !v.hidden), [vault]);
   const missing = new Map<string, number>();
   for (const v of rows) if (v.missing) missing.set(v.root ?? "Library", (missing.get(v.root ?? "Library") ?? 0) + 1);

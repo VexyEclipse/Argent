@@ -33,6 +33,12 @@ npm run verify
 
 The verification script runs the unit suite, TypeScript, the production web build and Chromium checks using intercepted requests. The browser fixtures cover 18 routes at five viewport sizes, five startup scenarios and interactive desktop and narrow-phone workflows. Logs include request counts, first card timing, TV interaction timing and focus on return. Timings are fixture measurements. GitHub Actions also runs verification before Docker publication.
 
-Use the same source revision across clients. Set ARGENT_REVISION to the source commit when building the web, desktop and Android packages from the same clean checkout. For development builds the default is a local source fingerprint. This release is version 0.8.44.
+Use the same source revision across clients. Set ARGENT_REVISION to the source commit when building the web, desktop and Android packages from the same clean checkout. For development builds the default is a local source fingerprint. This release is version 0.8.47.
 
 Before distributing a release, use a test account to verify simultaneous device edits, a real AniList lookup, Jellyseerr request status, direct video and HLS fallback, a second audio track, styled and picture subtitles, offline file repair, Cast recovery and two-client SyncPlay buffering and end-of-queue behavior. Repeat playback on Windows and Android TV. The fixture suite cannot validate hardware decoders, network reachability from a receiver or live server authorization.
+
+## Performance checks for 0.8.47
+
+After the production build, run `node scripts/verify-performance.cjs` with Chromium installed. It exercises deep TV grids, shared language searches, migration of an existing Vault, and a repeat scan. The timing samples are diagnostic. The checks assert focus, page counts, persisted inventory, and write counts.
+
+Run `node scripts/verify-windows.cjs` to check static delivery with a disposable copy of the build. The Windows home-network server in `server/windows.cjs` expects a sibling site directory with the built files. Keep the existing deployment configuration and Cast helpers. Back up the current server and restart it to enable gzip. Keep old hashed assets available for open tabs.

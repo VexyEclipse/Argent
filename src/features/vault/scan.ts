@@ -4,16 +4,25 @@
 import { getItems } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
 import { TICKS_PER_MINUTE } from "@/api/format";
-import { summariseEpisodes, type EpisodeLite, type ScanTitle } from "./logic";
+import { episodeAccumulator, type ScanTitle } from "./logic";
 
 const PAGE = 1500;
 
-async function all(query: Parameters<typeof getItems>[0], signal?: AbortSignal): Promise<BaseItem[]> {
+async function all(query: Parameters<typeof getItems>[0], signal?: AbortSignal, consume?: (rows: BaseItem[]) => void): Promise<BaseItem[]> {
   const out: BaseItem[] = [];
-  for (let start = 0; ; start += PAGE) {
+  let last: string | undefined;
+  for (let start = 0; ; ) {
+    signal?.throwIfAborted();
     const page = await getItems({ ...query, startIndex: start, limit: PAGE, enableTotalRecordCount: true }, signal);
-    out.push(...page.Items);
-    if (page.Items.length < PAGE || out.length >= page.TotalRecordCount) return out;
+    const count = page.Items.length;
+    if ((count && page.Items[0].Id === last) || (!count && start < page.TotalRecordCount))
+      throw new Error("Incomplete inventory. Last successful scan retained.");
+    last = page.Items[0]?.Id;
+    if (consume) consume(page.Items);
+    else out.push(...page.Items);
+    start += count;
+    if (!count || (page.TotalRecordCount > 0 ? start >= page.TotalRecordCount : count < PAGE)) return out;
+    await new Promise(resolve => setTimeout(resolve, 0));
   }
 }
 
@@ -25,13 +34,16 @@ const yearOf = (iso?: string) => {
 export async function readLibrary(opts: { tags: boolean; ratingOf: (id: string) => number | undefined; signal?: AbortSignal }): Promise<ScanTitle[]> {
   const fields = ["ProviderIds", "Genres", "DateCreated", ...(opts.tags ? ["Tags", "Path"] : [])];
   const titlesQuery = { recursive: true, fields, enableImageTypes: ["Primary"], imageTypeLimit: 1, collapseBoxSetItems: false };
-  const [shows, movies, episodes] = await Promise.all([
+  const episodes = episodeAccumulator();
+  const [shows, movies] = await Promise.all([
     all({ ...titlesQuery, includeItemTypes: ["Series"] }, opts.signal),
     all({ ...titlesQuery, includeItemTypes: ["Movie"] }, opts.signal),
     // Only what counting needs: no artwork, no extra fields.
-    all({ includeItemTypes: ["Episode"], recursive: true, fields: [], enableImageTypes: [], enableImages: false, isMissing: false }, opts.signal),
+    all({ includeItemTypes: ["Episode"], recursive: true, fields: [], enableImageTypes: [], enableImages: false, isMissing: false }, opts.signal, episodes.add),
   ]);
-  const summaries = summariseEpisodes(episodes as EpisodeLite[]);
+  opts.signal?.throwIfAborted();
+  const summaries = episodes.finish();
+  await new Promise(resolve => setTimeout(resolve, 0));
 
   const common = (i: BaseItem): ScanTitle => {
     const tag = i.ImageTags?.Primary;

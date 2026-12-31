@@ -52,6 +52,23 @@ describe("serverWork", () => {
   });
   it("needs nothing for the file's default audio and a text subtitle", () => expect(serverWork(s, 1, 3)).toEqual({ audio: false, burnIn: false }));
   it("needs the server for another audio track", () => expect(serverWork(s, 2, -1).audio).toBe(true));
+  it("asks the server for either choice when the default is second, in either language order", () => {
+    for (const [first, second] of [["jpn", "eng"], ["eng", "jpn"]]) {
+      const dual = source({
+        MediaStreams: [
+          stream({ Index: 1, Type: "Audio", Language: first }),
+          stream({ Index: 3, Type: "Audio", Language: second, IsDefault: true }),
+        ],
+      });
+      expect(serverWork(dual, 3).audio).toBe(true);
+      expect(serverWork(dual, 1).audio).toBe(true);
+    }
+  });
+  it("can play the first track directly when no default is flagged", () => {
+    const dual = source({ MediaStreams: [stream({ Index: 0, Type: "Audio" }), stream({ Index: 1, Type: "Audio" })] });
+    expect(serverWork(dual, 0).audio).toBe(false);
+    expect(serverWork(dual, 1).audio).toBe(true);
+  });
   it("needs the server to burn in an image subtitle", () => expect(serverWork(s, 1, 4).burnIn).toBe(true));
 });
 

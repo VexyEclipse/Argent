@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type TouchEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type TouchEvent } from "react";
 import { usePreviewCovers } from "@/features/previews/store";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { plainError } from "@/api/errors";
-import { setFavorite } from "@/api/jellyfin";
+import { getViews, setFavorite } from "@/api/jellyfin";
 import { backdropImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -15,7 +15,7 @@ import { Countdown } from "./Countdown";
 import { loadMediaBar, persistIndex } from "./data";
 import { activeDot, selectTrailerVideoId } from "./logic";
 import { Slide } from "./Slide";
-import { SettingsPanel } from "./SettingsPanel";
+const SettingsPanel = lazy(() => import("./SettingsPanel").then(m => ({ default: m.SettingsPanel })));
 import { createLocalPlayer, createYouTubePlayer, localTrailerUrl, sponsorBlockStart, type TrailerPlayer } from "./trailers";
 import { useMediaBarConfig } from "./useMediaBarConfig";
 import { Lingers } from "@/components/Lingers";
@@ -53,6 +53,8 @@ export function MediaBar({ onBackdropChange }: Props) {
   const mb = useMediaBarConfig();
   const { config } = mb;
   const width = useViewportWidth();
+  const dataSaver = isDataSaverOn(config.respectDataSaver);
+  const imageWidth = Math.min(dataSaver ? 960 : 1920, Math.max(640, 320 * Math.ceil(width * (window.devicePixelRatio || 1) / 320)));
   const touchLayout = platform === "mobile" || width <= config.touchLayoutMaxWidth;
 
   // Data reloads only when settings that change *which* items load are changed.
@@ -62,7 +64,7 @@ export function MediaBar({ onBackdropChange }: Props) {
   );
   const { data, isPending, isError } = useQuery({
     queryKey: ["mediabar", "items", user?.Id, dataKey],
-    queryFn: () => loadMediaBar(config),
+    queryFn: () => loadMediaBar(config, queryClient.fetchQuery({ queryKey: ["views"], queryFn: getViews, staleTime: 300_000 })),
     enabled: mb.ready,
     staleTime: 30 * 60_000,
   });
@@ -163,7 +165,7 @@ export function MediaBar({ onBackdropChange }: Props) {
 
   // ---- visibility -------------------------------------------------------------------
   useEffect(() => {
-    const onVis = () => setDocVisible(!document.hidden);
+    const onVis = () => setDocVisible(!document.hidden && !document.documentElement.hasAttribute("data-in-tray"));
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
@@ -178,24 +180,24 @@ export function MediaBar({ onBackdropChange }: Props) {
 
   // ---- preloading -------------------------------------------------------------------
   useEffect(() => {
-    if (!total) return;
+    if (!visible || dataSaver || total < 2 || !config.preloadCount) return;
     const wanted = [index + 1];
     if (config.preloadCount > 1) wanted.push(index - 1);
     for (let k = 2; k <= config.preloadCount - 1; k++) wanted.push(index + k);
     for (const i of wanted) {
       const item = items[((i % total) + total) % total];
-      const url = item && backdropImage(item, 1920)?.url;
+      const url = item && backdropImage(item, imageWidth)?.url;
       if (url) new Image().src = url;
     }
-  }, [index, total, items, config.preloadCount]);
+  }, [index, total, items, config.preloadCount, imageWidth, dataSaver, visible]);
 
   // ---- page backdrop sync -----------------------------------------------------------
   const current: BaseItem | undefined = items[index];
   useEffect(() => {
     if (!onBackdropChange) return;
     if (!config.syncPageBackdrop || !current) onBackdropChange(null);
-    else onBackdropChange(backdropImage(current, 1280)?.url ?? null);
-  }, [current, config.syncPageBackdrop, onBackdropChange]);
+    else onBackdropChange(backdropImage(current, imageWidth)?.url ?? null);
+  }, [current, config.syncPageBackdrop, onBackdropChange, imageWidth]);
   useEffect(() => () => onBackdropChange?.(null), [onBackdropChange]);
 
   // ---- trailers ---------------------------------------------------------------------
@@ -407,7 +409,7 @@ export function MediaBar({ onBackdropChange }: Props) {
 
   const mounted = new Set<number>([index]);
   if (previous !== null) mounted.add(previous);
-  if (config.preloadCount >= 1 && total > 1) mounted.add((index + 1) % total);
+  if (visible && !dataSaver && config.preloadCount >= 1 && total > 1) mounted.add((index + 1) % total);
 
   const dotCount = Math.min(total, config.maxDots);
   const lit = activeDot(index, total, dotCount);
@@ -441,6 +443,7 @@ export function MediaBar({ onBackdropChange }: Props) {
               ref={active ? trailerHost : undefined}
               item={item}
               config={config}
+              imageWidth={imageWidth}
               active={active}
               position={i}
               total={total}
@@ -507,7 +510,7 @@ export function MediaBar({ onBackdropChange }: Props) {
         </div>
       </div>
 
-      <Lingers when={settingsOpen}>{() => <SettingsPanel mb={mb} onClose={() => setSettingsOpen(false)} />}</Lingers>
+      <Lingers when={settingsOpen}>{() => <Suspense fallback={null}><SettingsPanel mb={mb} onClose={() => setSettingsOpen(false)} /></Suspense>}</Lingers>
     </section>
   );
 }

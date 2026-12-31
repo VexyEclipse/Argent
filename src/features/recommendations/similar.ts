@@ -8,7 +8,7 @@ import { libraryQuery } from "./data";
 import { similarityIndex, type Features, type SimilarityIndex } from "./engine";
 import { copiesIn } from "./input";
 
-const featuresOf = (item: BaseItem): Features => ({
+export const featuresOf = (item: BaseItem): Features => ({
   id: item.Id,
   genres: item.Genres ?? [],
   tags: item.Tags ?? [],

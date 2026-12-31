@@ -158,8 +158,8 @@ function order(items: BaseItem[], config: MediaBarConfig): { items: BaseItem[]; 
 
 // ---- entry point ------------------------------------------------------------------
 
-export async function loadMediaBar(config: MediaBarConfig): Promise<MediaBarData> {
-  const [list, viewsResult] = await Promise.all([readList(), getViews().catch(() => ({ Items: [] as BaseItem[] }))]);
+export async function loadMediaBar(config: MediaBarConfig, viewsRequest = getViews()): Promise<MediaBarData> {
+  const [list, viewsResult] = await Promise.all([readList(), viewsRequest.catch(() => ({ Items: [] as BaseItem[] }))]);
   const views: Library[] = viewsResult.Items.map((v) => ({ Id: v.Id, Name: v.Name }));
   const trailerLibraries = config.trailerLibraries.length ? await resolveLibraries(config.trailerLibraries, views) : [];
 

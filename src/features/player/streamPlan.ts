@@ -60,17 +60,17 @@ export function versionOption(source: Pick<MediaSource, "Name" | "MediaStreams" 
 }
 
 /**
- * Track choices a direct stream can't honour. Browsers play a file's own default audio
- * track, and can't draw image subtitles, so either needs a server-built stream.
- * The server echoes the requested track as DefaultAudioStreamIndex, so this compares
- * with the file's own default.
+ * Chromium can play the first track even when a later one is flagged as default.
+ * Direct playback is reliable only when first, default and selected agree.
+ * Jellyfin echoes the requested index in DefaultAudioStreamIndex, so use the
+ * stream flags to identify the file default.
  */
 export function serverWork(source: MediaSource, audioIndex?: number, subtitleIndex?: number) {
   const audio = source.MediaStreams.filter((s) => s.Type === "Audio");
   const fileDefault = (audio.find((s) => s.IsDefault) ?? audio[0])?.Index;
   const subtitle = source.MediaStreams.find((s) => s.Type === "Subtitle" && s.Index === subtitleIndex);
   return {
-    audio: audioIndex !== undefined && audio.length > 1 && audioIndex !== fileDefault,
+    audio: audioIndex !== undefined && audio.length > 1 && (audioIndex !== audio[0].Index || audioIndex !== fileDefault),
     burnIn: subtitle?.DeliveryMethod === "Encode",
   };
 }

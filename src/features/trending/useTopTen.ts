@@ -47,10 +47,10 @@ export function useTopTen(kind: TrendKind | undefined, limit = 10) {
     retry: (count, e) => !(e instanceof TmdbKeyError) && count < 1,
   });
   const overrides = links.use();
-  const index = useLibraryIndex(enabled);
+  const index = useLibraryIndex(enabled && !!entries.data?.length);
   const lookup = index.data ? lookupFor(index.data) : null;
   // Without the index (it failed), nothing counts as yours rather than nothing showing.
-  const indexDone = Boolean(lookup) || index.isError;
+  const indexDone = !entries.data?.length || Boolean(lookup) || index.isError;
 
   const ranked = useMemo(() => {
     if (!entries.data || !indexDone) return null;

@@ -59,9 +59,9 @@ export function engineInput(
   history: Seen,
   ratings: Record<string, Pick<RatingEntry, "stars" | "type" | "ratedAt" | "seriesId">>,
   now = Date.now(),
+  copies = copiesIn(library),
 ): { library: EngineItem[]; history: HistorySignal[] } {
   // A film kept twice is one film: watching, starting or scoring either copy counts for both.
-  const copies = copiesIn(library);
   const alsoAs = (id: string) => copies.get(id) ?? [id];
   const ratingOf = (id: string) => {
     const r = [id, ...alsoAs(id)].map((i) => ratings[i]).find(Boolean);

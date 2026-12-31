@@ -26,7 +26,16 @@ interface Session {
  * (which also drives resume points and "Continue Watching"), and stop. Transcodes get a
  * keep-alive ping and are torn down on stop.
  */
+const pendingStops = new Map<string, Promise<void>>();
+
+// Cleanup order between the route and its child player is not guaranteed.
+export async function afterPlayback(itemId: string) {
+  await Promise.resolve();
+  await pendingStops.get(itemId);
+}
+
 export class PlaybackReporter {
+  private generation = 0;
   private session: Session | null = null;
   private timer = 0;
   private lastSent = 0;
@@ -58,13 +67,16 @@ export class PlaybackReporter {
   }
 
   async start(session: Session) {
-    if (this.session) await this.stop();
+    const generation = ++this.generation;
+    if (this.session) await this.finish();
+    if (generation !== this.generation) return;
     this.session = session;
     try {
       await reportPlaybackStart(this.body());
     } catch {
       /* reporting must never break playback */
     }
+    if (generation !== this.generation || this.session !== session) return;
     window.clearInterval(this.timer);
     this.timer = window.setInterval(() => this.tick(), 10_000);
   }
@@ -79,8 +91,10 @@ export class PlaybackReporter {
   }
 
   private async tick() {
-    if (!this.session) return;
+    const session = this.session;
+    if (!session) return;
     await this.progress("TimeUpdate");
+    if (session !== this.session) return;
     if (this.session?.method === "Transcode") pingPlayback(this.session.playSessionId).catch(() => {});
   }
 
@@ -106,17 +120,29 @@ export class PlaybackReporter {
     this.progress("SubtitleTrackChange");
   }
 
-  async stop() {
+  stop() {
+    this.generation++;
+    return this.finish();
+  }
+
+  private async finish() {
+    window.clearInterval(this.timer);
     const s = this.session;
     if (!s) return;
-    window.clearInterval(this.timer);
     const body = this.body();
     this.session = null;
-    try {
-      await reportPlaybackStopped(body);
-    } catch {
-      /* ignore */
-    }
+    // Start both requests under the departing account. A slow report must never
+    // prevent the server from releasing a transcoder or block the next episode.
+    const reported = reportPlaybackStopped(body).catch(() => {});
     if (s.method !== "DirectPlay") stopEncoding(s.playSessionId).catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = Promise.race([
+      reported,
+      new Promise<void>(resolve => { timer = setTimeout(resolve, 1200); }),
+    ]);
+    pendingStops.set(s.itemId, pending);
+    await pending;
+    clearTimeout(timer);
+    if (pendingStops.get(s.itemId) === pending) pendingStops.delete(s.itemId);
   }
 }

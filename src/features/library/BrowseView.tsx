@@ -199,8 +199,8 @@ export function BrowseView({
   const entries = useMemo(() => (index.data ?? []).filter((e) => base.includeItemTypes?.includes(e.type)), [index.data, base.includeItemTypes?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const letters = useMemo(() => (entries.length ? lettersIn(entries) : null), [entries]);
   const films = useMemo(() => filmGroups(entries), [entries]);
-  const loaded = items.data?.pages.flatMap((p) => p.Items) ?? [];
-  const all = eachFilmOnce(loaded, films);
+  const loaded = useMemo(() => items.data?.pages.flatMap((p) => p.Items) ?? [], [items.data]);
+  const all = useMemo(() => eachFilmOnce(loaded, films), [loaded, films]);
   const found = items.data?.pages[0]?.TotalRecordCount;
   // Each film counted once: across the library when nothing narrows it, else as far as it's loaded.
   const everything = !base.parentId && queryKey[1] === "all" && !activeFilterCount && !q && !letter;
@@ -384,7 +384,7 @@ export function BrowseView({
           ) : all.length === 0 ? (
             <EmptyState title="Nothing here" body={activeFilterCount || q || letter ? "No titles match these filters." : "This library is empty."} />
           ) : (
-            <div className={`grid ${items.isPlaceholderData ? "is-stale" : ""}`}>
+            <div data-nav-grid className={`grid ${items.isPlaceholderData ? "is-stale" : ""}`}>
               {all.map((item, i) => (
                 <MediaCard key={item.Id} item={item} eager={i < 18} />
               ))}

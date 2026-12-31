@@ -8,6 +8,7 @@ import type { BaseItem, ItemsResult } from "@/api/types";
 import { fuzzyFind, titleScore } from "./fuzzy";
 import type { VaultEntry } from "@/features/vault/logic";
 import { statusOf } from "@/features/vault/logic";
+import { collectTracks } from "./tracks";
 import type { SmartQuery } from "./smart";
 
 const TICKS_PER_MINUTE = 600_000_000;
@@ -149,7 +150,6 @@ export async function runSmartQuery(q: SmartQuery, ctx: Context, signal?: AbortS
     : ctx.animeIds;
   const isAnime = (i: BaseItem) => (animeIds ? animeIds.has(i.Id) : Boolean(i.Genres?.some((g) => /^(anime|animation)$/i.test(g))));
   if ((q.audio || q.subtitle) && !ctx.tracks) {
-    const { collectTracks } = await import("./tracks");
     ctx = { ...ctx, tracks: await collectTracks(signal) };
   }
   const filter = keep(q, isAnime, ctx);
@@ -210,7 +210,7 @@ export async function runSmartQuery(q: SmartQuery, ctx: Context, signal?: AbortS
   const base: ItemQuery = {
     includeItemTypes: types,
     recursive: true,
-    fields: [...CARD_FIELDS, "Tags", "RecursiveItemCount", ...(q.subtitle || q.audio ? ["MediaStreams"] : [])],
+    fields: [...CARD_FIELDS, "Tags", "RecursiveItemCount", ...(!ctx.tracks && (q.subtitle || q.audio) ? ["MediaStreams"] : [])],
     enableTotalRecordCount: true,
     limit: 300,
     genres:

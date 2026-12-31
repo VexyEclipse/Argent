@@ -2,12 +2,13 @@ import { getItems, client } from "@/api/jellyfin";
 import type { BaseItem } from "@/api/types";
 import { buildProfile, endOfDay, libraryStats, topPeople, type EngineItem, type Feedback, type HistorySignal, type Signals } from "./engine";
 
-const LIBRARY_FIELDS = ["Genres", "Tags", "Studios", "DateCreated", "PrimaryImageAspectRatio", "ChildCount", "RecursiveItemCount", "ProviderIds"];
+const LIBRARY_FIELDS = ["Genres", "Tags", "Studios", "DateCreated", "PrimaryImageAspectRatio", "ChildCount", "RecursiveItemCount", "ProviderIds", "OriginalTitle"];
 const HISTORY_FIELDS = [...LIBRARY_FIELDS, "People"];
 
 const ms = (date?: string) => (date ? Date.parse(date) || undefined : undefined);
 
 export function toEngineItem(item: BaseItem): EngineItem {
+  let actors = 0;
   const u = item.UserData ?? {};
   const progress = u.PlaybackPositionTicks && item.RunTimeTicks ? Math.min(1, u.PlaybackPositionTicks / item.RunTimeTicks) : 0;
   return {
@@ -19,11 +20,11 @@ export function toEngineItem(item: BaseItem): EngineItem {
     studios: (item.Studios ?? []).map((s) => s.Name),
     people: (item.People ?? [])
       .filter((p) => p.Type === "Actor" || p.Type === "Director" || p.Type === "Writer")
-      .map((p, i, all) => ({
+      .map((p) => ({
         id: p.Id,
         name: p.Name,
         role: p.Type as "Actor" | "Director" | "Writer",
-        order: p.Type === "Actor" ? all.slice(0, i).filter((q) => q.Type === "Actor").length : 0,
+        order: p.Type === "Actor" ? actors++ : 0,
       })),
     year: item.ProductionYear,
     released: ms(item.PremiereDate),
@@ -49,10 +50,11 @@ export function toEngineItem(item: BaseItem): EngineItem {
   };
 }
 
-async function fetchAll(query: Parameters<typeof getItems>[0], pageSize = 1500): Promise<BaseItem[]> {
+async function fetchAll(query: Parameters<typeof getItems>[0], signal?: AbortSignal, pageSize = 1500): Promise<BaseItem[]> {
   const out: BaseItem[] = [];
   for (let start = 0; ; start += pageSize) {
-    const page = await getItems({ ...query, startIndex: start, limit: pageSize, enableTotalRecordCount: true });
+    signal?.throwIfAborted();
+    const page = await getItems({ ...query, startIndex: start, limit: pageSize, enableTotalRecordCount: true }, signal);
     out.push(...page.Items);
     if (page.Items.length < pageSize || out.length >= page.TotalRecordCount) break;
   }
@@ -62,14 +64,14 @@ async function fetchAll(query: Parameters<typeof getItems>[0], pageSize = 1500):
 /** Every movie and series the user can see, with the metadata the engine scores on. */
 export const libraryQuery = (userId: string) => ({
   queryKey: ["rec", "library", userId],
-  queryFn: () =>
+  queryFn: ({ signal }: { signal?: AbortSignal } = {}) =>
     fetchAll({
       includeItemTypes: ["Movie", "Series"],
       recursive: true,
       fields: LIBRARY_FIELDS,
       enableImageTypes: ["Primary", "Backdrop", "Thumb", "Logo"],
       collapseBoxSetItems: false,
-    }),
+    }, signal),
   staleTime: 10 * 60_000,
 });
 
@@ -81,9 +83,10 @@ export interface History {
   signature: string;
 }
 
-export async function fetchHistory(): Promise<History> {
+export async function fetchHistory(signal?: AbortSignal): Promise<History> {
+  const request = (q: Parameters<typeof getItems>[0]) => getItems(q, signal);
   const [playedMovies, resumable, playedEpisodes, resumableEpisodes, favourites] = await Promise.all([
-    getItems({
+    request({
       includeItemTypes: ["Movie"],
       recursive: true,
       isPlayed: true,
@@ -92,7 +95,7 @@ export async function fetchHistory(): Promise<History> {
       limit: 400,
       fields: HISTORY_FIELDS,
     }),
-    getItems({
+    request({
       includeItemTypes: ["Movie"],
       recursive: true,
       filters: ["IsResumable"],
@@ -101,7 +104,7 @@ export async function fetchHistory(): Promise<History> {
       limit: 100,
       fields: HISTORY_FIELDS,
     }),
-    getItems({
+    request({
       includeItemTypes: ["Episode"],
       recursive: true,
       isPlayed: true,
@@ -110,8 +113,8 @@ export async function fetchHistory(): Promise<History> {
       limit: 4000,
       enableImageTypes: [],
     }),
-    getItems({ includeItemTypes: ["Episode"], recursive: true, filters: ["IsResumable"], limit: 200, enableImageTypes: [] }),
-    getItems({ includeItemTypes: ["Movie", "Series"], recursive: true, isFavorite: true, limit: 200, fields: HISTORY_FIELDS }),
+    request({ includeItemTypes: ["Episode"], recursive: true, filters: ["IsResumable"], limit: 200, enableImageTypes: [] }),
+    request({ includeItemTypes: ["Movie", "Series"], recursive: true, isFavorite: true, limit: 200, fields: HISTORY_FIELDS }),
   ]);
 
   const signals: HistorySignal[] = [];
@@ -142,6 +145,7 @@ export async function fetchHistory(): Promise<History> {
   }
   // One summary per watched series in the Vault spans older history without
   // loading every played episode at startup.
+  signal?.throwIfAborted();
   const owner = client().userId;
   if (owner) {
     const { readVault } = await import("@/features/vault/store");
@@ -156,7 +160,8 @@ export async function fetchHistory(): Promise<History> {
   const seriesItems: BaseItem[] = [];
   for (let i = 0; i < seriesIds.length; i += 150) {
     const chunk = seriesIds.slice(i, i + 150);
-    const r = await getItems({ ids: chunk, fields: HISTORY_FIELDS });
+    signal?.throwIfAborted();
+    const r = await request({ ids: chunk, fields: HISTORY_FIELDS });
     seriesItems.push(...r.Items);
   }
   for (const s of seriesItems) {
@@ -190,7 +195,8 @@ export async function fetchHistory(): Promise<History> {
 }
 
 /** Other titles by the people you watch most, as of the end of the day like the rows themselves. */
-export async function fetchPersonHits(history: HistorySignal[], library: BaseItem[], feedback: Feedback, now: number): Promise<Signals["personHits"]> {
+export async function fetchPersonHits(history: HistorySignal[], library: BaseItem[], feedback: Feedback, now: number, signal?: AbortSignal): Promise<Signals["personHits"]> {
+  if (!history.some(s => s.item.people.length)) return new Map();
   const profile = buildProfile(history, libraryStats(library.map(toEngineItem)), feedback, endOfDay(now));
   const libraryIds = new Set(library.map((i) => i.Id));
   const hits: Signals["personHits"] = new Map();
@@ -200,6 +206,7 @@ export async function fetchPersonHits(history: HistorySignal[], library: BaseIte
   await Promise.all(
     Array.from({ length: 6 }, async () => {
       for (let person = queue.shift(); person; person = queue.shift()) {
+        signal?.throwIfAborted();
         try {
           const r = await getItems({
             personIds: [person.id],
@@ -208,9 +215,10 @@ export async function fetchPersonHits(history: HistorySignal[], library: BaseIte
             limit: 80,
             enableImageTypes: [],
             enableUserData: false,
-          });
+          }, signal);
           for (const item of r.Items) if (libraryIds.has(item.Id)) hits.set(item.Id, [...(hits.get(item.Id) ?? []), person.id]);
         } catch {
+          signal?.throwIfAborted();
           /* one failed lookup shouldn't sink the rest */
         }
       }

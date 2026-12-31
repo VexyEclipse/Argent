@@ -7,7 +7,11 @@ const SIZE = 32;
 export function blurHashToDataUrl(hash?: string): string | undefined {
   if (!hash) return undefined;
   const hit = cache.get(hash);
-  if (hit) return hit;
+  if (hit) {
+    cache.delete(hash);
+    cache.set(hash, hit);
+    return hit;
+  }
   try {
     if (!isBlurhashValid(hash).result) return undefined;
     const pixels = decode(hash, SIZE, SIZE);
@@ -20,7 +24,7 @@ export function blurHashToDataUrl(hash?: string): string | undefined {
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const url = canvas.toDataURL();
-    if (cache.size > 400) cache.clear();
+    if (cache.size >= 400) cache.delete(cache.keys().next().value!);
     cache.set(hash, url);
     return url;
   } catch {

@@ -39,6 +39,7 @@ export function SubtitleEditor({ item }: { item: BaseItem }) {
       await fn();
       await full.refetch();
       qc.invalidateQueries({ queryKey: ["item", item.Id] });
+      qc.invalidateQueries({ queryKey: ["tracks"] });
       showToast(message);
     } catch (e) {
       setError(plainError(e));

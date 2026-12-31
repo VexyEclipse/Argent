@@ -101,6 +101,7 @@ export function ExternalPlayback(props: {
         subtitleIndex: s.subtitleIndex,
         runtimeTicks: item.RunTimeTicks,
       });
+      if (cancelled) return;
       reporter.heartbeat();
       const duration = (item.RunTimeTicks ?? 0) / TICKS;
       const request = buildExternalRequest({
@@ -128,6 +129,7 @@ export function ExternalPlayback(props: {
       const skipped = new Set<string>();
       let creditsSkipped = false;
       const result: ExternalResult = await engine.play(request, (st) => {
+        if (cancelled) return;
         state.current = st;
         session.current(st.position, st.paused);
         const skip = autoSkipNow(p.segments, st.position, autoSkip, { hasNext: !gap && Boolean(p.next) && p.item.Type === "Episode", done: skipped });

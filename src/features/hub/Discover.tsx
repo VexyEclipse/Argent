@@ -13,6 +13,32 @@ import { additions, links, muted, plans, reactions, reactKinds } from "./state";
 import { Art } from "./Presentation";
 import type { MatchProps } from "./Hub";
 
+// Keep only nearby groups of suggestions mounted on long feeds. Reserve each
+// measured block's height and keep a focused card mounted for keyboard navigation.
+function FeedBlock({ children }: { children: () => ReactNode }) {
+  const block = useRef<HTMLDivElement>(null);
+  const [height, reserve] = useState(0);
+  useEffect(() => {
+    const node = block.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) reserve(0);
+      else if (!node.contains(document.activeElement) && !node.querySelector("details[open]"))
+        reserve(entry.boundingClientRect.height);
+    }, { rootMargin: "1400px 0px" });
+    observer.observe(node);
+    const resize = () => reserve(0);
+    window.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+  return <div ref={block} className="poster-grid discovery" style={height ? { height } : undefined}>
+    {!height && children()}
+  </div>;
+}
+
 type Batch = { entries: TrendEntry[]; more: boolean };
 function useFeed(kind: TrendKind, key: string, theme: string, enabled: boolean) {
   const credential = kind === "anime" ? "" : keyPrint(key);
@@ -98,8 +124,16 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
   const lookup = useMemo(() => matches(index, owned), [index, owned]);
   const rank = useMemo(() => taste(library.data ?? [], scores, votes), [library.data, scores, votes]);
   const queue = useMemo(() => Object.values(saved).sort((a, b) => b.at - a.at), [saved]);
+  const describe = useMemo(() => {
+    const build = (e: TrendEntry) => ({ e, ...lookup(e), ...rank(e) });
+    const cached = new WeakMap<TrendEntry, ReturnType<typeof build>>();
+    return (e: TrendEntry) => {
+      const row = cached.get(e) ?? build(e);
+      cached.set(e, row);
+      return row;
+    };
+  }, [lookup, rank]);
   const list = useMemo(() => {
-    const describe = (e: TrendEntry) => ({ e, ...lookup(e), ...rank(e) });
     if (adding) return queue.filter(({ entry }) => !filter || entry.kind === filter).map(({ entry }) => describe(entry));
     const sources = feeds.map((q) => q.data?.pages ?? []);
     const rows: ReturnType<typeof describe>[] = [];
@@ -120,7 +154,7 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
       rows.push(...batch.sort((a, b) => b.score - a.score));
     }
     return rows;
-  }, [adding, queue, filter, tag, key, anime.data, movies.data, series.data, votes, originals, lookup, rank]);
+  }, [adding, queue, filter, tag, key, anime.data, movies.data, series.data, votes, originals, describe]);
   const toggle = (e: TrendEntry) => (saved[e.key] ? additions.remove(id, e.key) : additions.set(id, e.key, { entry: e, date: e.date, at: Date.now() }));
   function change(v: string) {
     setView(v);
@@ -178,8 +212,8 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
           )}
         </div>
       )}
-      <div className="poster-grid discovery">
-        {list.map(({ e, id: local, why, related, uncertain }) => {
+      {Array.from({ length: Math.ceil(list.length / 60) }, (_, n) => (
+        <FeedBlock key={n}>{() => list.slice(n * 60, n * 60 + 60).map(({ e, id: local, why, related, uncertain }) => {
           const inList = !!saved[e.key];
           return (
             <article className="suggestion" key={e.key}>
@@ -231,8 +265,8 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
               </MoreOptions>
             </article>
           );
-        })}
-      </div>
+        })}</FeedBlock>
+      ))}
       {!adding && (
         <div className="feed-end" ref={end}>
           {!!failed.length && (

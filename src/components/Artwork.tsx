@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from "react";
+import { useNearby } from "./useNearby";
 import { blurHashToDataUrl } from "./blurhash";
 import type { ImageRef } from "@/api/images";
 
@@ -32,7 +33,8 @@ export function Artwork({ image, alt = "", className = "", fallbackLabel, eager,
   if (status.url !== url) setStatus(fresh());
   const loaded = status.url === url && status.loaded;
   const failed = status.url === url && status.failed;
-  const placeholder = blurHashToDataUrl(image?.blurHash);
+  const { ref, near } = useNearby<HTMLDivElement>(!!image?.blurHash && !eager && !loaded && !failed);
+  const placeholder = !loaded && (eager || near) ? blurHashToDataUrl(image?.blurHash) : undefined;
 
   if (!image || failed) {
     return (
@@ -44,6 +46,7 @@ export function Artwork({ image, alt = "", className = "", fallbackLabel, eager,
 
   return (
     <div
+      ref={ref}
       className={`artwork ${loaded ? "is-loaded" : ""} ${status.instant ? "is-instant" : ""} ${className}`}
       style={{ ...style, backgroundImage: placeholder ? `url("${placeholder}")` : undefined }}
     >

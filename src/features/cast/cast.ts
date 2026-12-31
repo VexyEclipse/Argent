@@ -210,18 +210,22 @@ export function useCastDevices(): CastDevice[] {
   useEffect(() => {
     if (!bridge) return;
     let live = true;
-    const scan = () =>
+    const scan = () => {
+      if (document.hidden || document.documentElement.hasAttribute("data-in-tray")) return;
       bridge
         .scan()
         .then((d) => live && setDevices(d))
         .catch(() => {});
+    };
     scan();
+    document.addEventListener("visibilitychange", scan);
     // A scan runs for a minute; keep it going while the list is on screen.
     const timer = window.setInterval(scan, 45_000);
     const off = bridge.onDevices((d) => live && setDevices(d));
     return () => {
       live = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", scan);
       off();
     };
   }, [bridge]);

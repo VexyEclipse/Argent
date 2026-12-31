@@ -287,6 +287,12 @@ const assert = require("node:assert/strict");
             )
             .map((e) => e.outerHTML.slice(0, 100)),
         }));
+        if (route === "/" && mode === "routes") {
+          assert.equal(requests.filter(p => p.startsWith("/UserViews?")).length, 1, label + " duplicate views");
+        }
+        if (["/hub/queue", "/hub/health", "/hub/history"].includes(route)) {
+          assert.ok(!requests.some(p => p.includes("limit=1500")), label + " unnecessary library scan");
+        }
         assert.deepEqual(errors, [], label);
         assert.equal(info.overflow, 0, label);
         assert.deepEqual(info.unnamed, [], label);

@@ -61,7 +61,7 @@ import { setSleepTimer, useSleep } from "./sleepTimer";
 import { pickSource } from "./streamPlan";
 import { carriedTracks, rememberTrack } from "./trackChoices";
 import { PauseInfo } from "./PauseInfo";
-import { PlaybackReporter } from "./reporter";
+import { afterPlayback, PlaybackReporter } from "./reporter";
 import { useMediaHealth } from "./useMediaHealth";
 import { useOsControls } from "./useOsControls";
 import { shuffleEpisode } from "./shuffle";
@@ -303,6 +303,8 @@ function PlayerRoute({ id }: { id: string }) {
   // ---- leaving: refresh what depends on watch state, and ask for a rating ---------------
   const position = useRef(start / TICKS_PER_SECOND);
   const duration = item?.RunTimeTicks ? item.RunTimeTicks / TICKS_PER_SECOND : 0;
+  const lastItem = useRef(item);
+  lastItem.current = item;
   const rateCheck = useRef(() => {});
   rateCheck.current = () => {
     if (!item || !user || route.kind === "remote" || route.kind === "pending") return;
@@ -320,12 +322,23 @@ function PlayerRoute({ id }: { id: string }) {
       rateCheck.current();
       // Resume points, Continue Watching and recommendations reflect this session, once
       // the player's stop report has reached the server.
-      window.setTimeout(() => {
-        for (const key of ["home", "item", "episodes", "nextup", "seasons"]) queryClient.invalidateQueries({ queryKey: [key] });
-        queryClient.invalidateQueries({ queryKey: ["rec", "history"] });
-      }, 1200);
+      const played = lastItem.current;
+      if (!played) return;
+      const ids = new Set([id, played.Id, played.SeriesId, played.SeasonId].filter(Boolean));
+      void afterPlayback(played.Id).then(() => {
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey: [key, detail, row] }) => {
+            if (key === "rec") return detail === "history";
+            if (key === "home") {
+              if (detail === "library") return row === "anime" || row === (played.Type === "Movie" ? "movies" : "series");
+              return ["resume", "nextup", "recent", "new-arrivals", "watchlist", "collections"].includes(String(detail));
+            }
+            return ["item", "episodes", "nextup", "seasons"].includes(String(key)) && ids.has(String(detail));
+          },
+        });
+      });
     },
-    [queryClient],
+    [queryClient, id],
   );
 
   const backdrop = item ? landscapeImage(item, 1280) : null;
@@ -588,13 +601,13 @@ function WebPlayer(props: {
   const reload = useCallback(
     (patch: Partial<StreamOptions>) => {
       // Before the stream reaches its start point the element reads 0:00; keep the start.
-      const position = reachedStart.current ? (video.current?.currentTime ?? current) : startSeconds.current;
+      const position = reachedStart.current ? (video.current?.currentTime ?? live.current.current) : startSeconds.current;
       // Always restate both tracks: if either is left out, the server substitutes the
       // user's remembered track instead of the one playing now.
       const tracks = { audioIndex: stream?.audioIndex, subtitleIndex: stream?.subtitleIndex ?? -1, mediaSourceId: stream?.source.Id };
       setOpts((o) => ({ ...o, ...tracks, ...patch, startTicks: Math.round(position * TICKS_PER_SECOND) }));
     },
-    [current, stream],
+    [stream],
   );
 
   // ---- attach the source ----------------------------------------------------------

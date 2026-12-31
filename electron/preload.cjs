@@ -3,6 +3,11 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
+ipcRenderer.on("app:background", (_event, hidden) => {
+  document.documentElement?.toggleAttribute("data-in-tray", Boolean(hidden));
+  document.dispatchEvent(new Event("visibilitychange"));
+});
+
 function subscribe(channel, fn) {
   const handler = (_event, value) => fn(value);
   ipcRenderer.on(channel, handler);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyScan,
   emptyVault,
+  episodeAccumulator,
   filterRows,
   forget,
   hideTag,
@@ -25,6 +26,22 @@ import {
   type ScanTitle,
 } from "./logic";
 
+it("folds overlapping pages, multi-episode files and duplicate releases into one inventory", () => {
+  const aggregate = episodeAccumulator();
+  const common = { SeriesId: "s", ParentIndexNumber: 1 };
+  aggregate.add([{ ...common, Id: "a", IndexNumber: 1, IndexNumberEnd: 2 }]);
+  aggregate.add([
+    { ...common, Id: "b", IndexNumber: 2, UserData: { Played: true, LastPlayedDate: "2026-03-01" } },
+    { ...common, Id: "c", IndexNumber: 3, LocationType: "Virtual" },
+  ]);
+  expect(aggregate.finish().get("s")).toMatchObject({ perSeason: { "1": 2 }, inventory: { "1": [1, 2] }, watched: 1 });
+});
+
+it("preserves the local snapshot reference on an unchanged server merge", () => {
+  const state = emptyVault();
+  expect(mergeCustomPrefs(state, {})).toBe(state);
+});
+
 const show = (over: Partial<ScanTitle> = {}): ScanTitle => ({
   id: "s1",
   type: "Series",
@@ -41,6 +58,14 @@ const ALICE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
 const BOB = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
 describe("library check", () => {
+  it("does not republish unchanged inventories after migration or a server round trip", () => {
+    const input = [show({ inventory: { "1": [1, 2, 3] }, perSeason: { "1": 3 }, watched: 1 })];
+    const { state } = applyScan(emptyVault(), input, 1000);
+    const imported = mergeCustomPrefs(emptyVault(), toCustomPrefs(state));
+    expect(applyScan(normalise(state), input, 2000).changed).toBe(false);
+    expect(applyScan(imported, input, 2000).changed).toBe(false);
+    expect(applyScan(imported, [{ ...input[0], watched: 2 }], 2000).changed).toBe(true);
+  });
   it("adds every title it finds, counting episodes and seasons", () => {
     const { state, changed, newlyMissing } = applyScan(emptyVault(), [show(), film()], 1000);
     expect(changed).toBe(true);

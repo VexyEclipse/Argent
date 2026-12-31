@@ -84,7 +84,9 @@ function load(key: string): DownloadRecord[] {
 
 let persistTimer = 0;
 function persist(now = true) {
+  if (!now && persistTimer) return;
   const save = () => {
+    persistTimer = 0;
     try {
       localStorage.setItem(storageKey(active), JSON.stringify(records));
     } catch {
@@ -626,9 +628,13 @@ export function useDownloadsRunner() {
     const timer = window.setInterval(() => {
       if (records.some((r) => r.dirty && !r.conflict)) online();
     }, 30000);
+    const checkpoint = () => { if (persistTimer) persist(); };
+    window.addEventListener("pagehide", checkpoint);
     window.addEventListener("online", online);
     return () => {
       window.clearInterval(timer);
+      checkpoint();
+      window.removeEventListener("pagehide", checkpoint);
       window.removeEventListener("online", online);
     };
   }, [account, status]);

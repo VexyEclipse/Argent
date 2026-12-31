@@ -234,7 +234,7 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
             const state = await quickConnectState(client, init.Secret);
             if (state.Authenticated) {
               const result = await authenticateWithQuickConnect(client, init.Secret);
-              if (!cancelled) completeSignIn(client.serverUrl, info.ServerName, result);
+              if (!cancelled) await completeSignIn(client.serverUrl, info.ServerName, result);
               return;
             }
           } catch (e) {
@@ -269,7 +269,7 @@ function UserStep({ client, info, onBack }: { client: JellyfinClient; info: Publ
     setError(null);
     try {
       const result = await authenticateByName(client, username.trim(), password);
-      completeSignIn(client.serverUrl, info.ServerName, result);
+      await completeSignIn(client.serverUrl, info.ServerName, result);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 401

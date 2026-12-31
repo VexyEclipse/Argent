@@ -2,15 +2,14 @@ import "@/features/hub/hub.css";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
-import { LoginPage } from "@/auth/LoginPage";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { FullScreenLoader } from "@/components/States";
 import { Shell, useTvNavigation } from "@/layouts/Shell";
-import { HomePage } from "@/features/home/HomePage";
 import { TogetherRoot } from "@/features/together/TogetherRoot";
 import { useDownloadsRunner } from "@/features/downloads/store";
 
-// Everything past the home page loads on demand.
+import { HomePage } from "@/features/home/HomePage";
+const LoginPage = lazy(() => import("@/auth/LoginPage").then(m => ({ default: m.LoginPage })));
 const Hub = lazy(() => import("@/features/hub/Hub"));
 const BrowsePage = lazy(() => import("@/features/library/BrowsePage"));
 const CollectionsPage = lazy(() => import("@/features/library/CollectionsPage"));
@@ -37,7 +36,7 @@ export function App() {
   useTvNavigation();
   useDownloadsRunner();
   if (status === "loading") return <FullScreenLoader />;
-  if (status === "signedOut") return <LoginPage />;
+  if (status === "signedOut") return <Suspense fallback={<FullScreenLoader />}><LoginPage /></Suspense>;
 
   // The server can't be reached: your downloads, and nothing that needs the server.
   if (status === "offline")

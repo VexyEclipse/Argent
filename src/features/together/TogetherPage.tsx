@@ -184,7 +184,13 @@ function RemoteControl({ target }: { target: NonNullable<TogetherState["target"]
   const deviceId = target.DeviceId!;
   const castId = target.CastId;
   const castName = target.DeviceName ?? "";
-  const session = useQuery({ queryKey: ["sessions", "device", deviceId], queryFn: () => getSessionById(deviceId), refetchInterval: 1500 });
+  const session = useQuery({
+    queryKey: ["sessions", "device", deviceId],
+    queryFn: () => getSessionById(deviceId),
+    refetchInterval: q => q.state.status === "error"
+      ? Math.min(30_000, 1500 * 2 ** Math.min(q.state.errorUpdateCount, 5))
+      : 1500,
+  });
   const s = session.data;
   const qc = useQueryClient();
   const castBridge = useCastBridge();

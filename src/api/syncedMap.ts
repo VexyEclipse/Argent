@@ -17,14 +17,21 @@ interface DisplayPreferences {
 }
 
 // Different fields in the same preference document often mount together.
-// Reuse in-flight reads only. A writer must always get a fresh document.
+// Staggered mounts share a short read window. Never reuse a snapshot across writes.
 const reads = new WeakMap<ReturnType<typeof client>, Map<string, Promise<DisplayPreferences>>>();
 function readDocument(c: ReturnType<typeof client>, path: string, query: { userId: string; client: string }, push: boolean) {
-  if (push) return c.request<DisplayPreferences>(path, { query });
   const map = reads.get(c) ?? new Map<string, Promise<DisplayPreferences>>();
   reads.set(c, map);
   const key = path + "/" + query.userId;
-  const result = map.get(key) ?? c.request<DisplayPreferences>(path, { query }).finally(() => map.delete(key));
+  if (push) {
+    map.delete(key);
+    return c.request<DisplayPreferences>(path, { query });
+  }
+  const pending = map.get(key);
+  if (pending) return pending;
+  const result = c.request<DisplayPreferences>(path, { query });
+  const expire = () => { if (map.get(key) === result) map.delete(key); };
+  result.then(() => setTimeout(expire, 1500), expire);
   map.set(key, result);
   return result;
 }
@@ -138,12 +145,14 @@ export function createSyncedMap<T>(opts: {
       }
     }
     save(id, next, times);
-    if (push)
+    if (push) {
       await c.request<void>(path, {
         method: "POST",
         query,
         body: { ...current, CustomPrefs: { ...prefs, [opts.field]: JSON.stringify(next), [meta]: JSON.stringify(times) } },
       });
+      reads.get(c)?.delete(path + "/" + id);
+    }
   }
   registerSave(name, (id, c) => reconcile(id, c, true));
   function pull(id: string) {

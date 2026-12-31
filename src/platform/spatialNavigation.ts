@@ -120,12 +120,40 @@ function score(from: DOMRect, to: DOMRect, dir: Direction): number | null {
   return alignedBonus + primary + cross * 2;
 }
 
+/** Uniform Browse grids can contain thousands of content-visibility cards. Measuring
+ * descendants of skipped cards would force layout of the entire grid on the first key. */
+function gridStep(current: HTMLElement, dir: Direction): HTMLElement | null {
+  if (!current.matches(".card__link")) return null;
+  const card = current.parentElement;
+  const grid = card?.parentElement;
+  if (!card || !grid?.hasAttribute("data-nav-grid")) return null;
+  const style = getComputedStyle(grid);
+  const tracks = style.gridTemplateColumns.split(/\s+/);
+  if (style.direction !== "ltr" || !tracks.every((s) => s.endsWith("px"))) return null;
+  const cols = tracks.length;
+  const i = Array.prototype.indexOf.call(grid.children, card);
+  const col = i % cols;
+  if ((dir === "left" && !col) || (dir === "right" && col === cols - 1)) return null;
+  let next = i + (dir === "left" ? -1 : dir === "right" ? 1 : dir === "up" ? -cols : cols);
+  const end = grid.children.length;
+  if (dir === "down" && next >= end && next - col < end) next = end - 1;
+  const link = grid.children[next]?.querySelector<HTMLElement>(":scope > .card__link");
+  return link && link.matches(FOCUSABLE) && visible(link) ? link : null;
+}
+
 /** The nearest element in that direction. Geometry first; style is checked only for the closest few. */
 function nearest(scope: ParentNode, current: HTMLElement, dir: Direction, ...skip: (Element | null | undefined)[]): HTMLElement | null {
   const from = current.getBoundingClientRect();
   const ranked: { el: HTMLElement; s: number }[] = [];
   for (const el of scope.querySelectorAll<HTMLElement>(FOCUSABLE)) {
     if (el === current || el.contains(current) || skip.some((s) => s?.contains(el))) continue;
+    // At a grid boundary only the adjacent rows and controls outside it can win.
+    const host = el.closest<HTMLElement>("[data-nav-grid] > .card");
+    if (host) {
+      const box = host.getBoundingClientRect();
+      if (box.bottom < Math.min(from.top, 0) - box.height * 2 ||
+          box.top > Math.max(from.bottom, innerHeight) + box.height * 2) continue;
+    }
     const r = el.getBoundingClientRect();
     if (!hasSize(r)) continue;
     const s = score(from, r, dir);
@@ -353,6 +381,13 @@ export function moveFocus(dir: Direction): boolean {
     if (!first) return false;
     first.focus({ preventScroll: true });
     follow(first);
+    return true;
+  }
+
+  const sibling = gridStep(current, dir);
+  if (sibling) {
+    sibling.focus({ preventScroll: true });
+    follow(sibling);
     return true;
   }
 

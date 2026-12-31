@@ -200,7 +200,7 @@ export async function requestStream(item: BaseItem, opts: StreamOptions): Promis
   if (!source) throw new Error("No playable media source.");
 
   const c = client();
-  const audioIndex = opts.audioIndex ?? source.DefaultAudioStreamIndex;
+  const audioIndex = opts.audioIndex ?? source.DefaultAudioStreamIndex ?? source.MediaStreams.find((s) => s.Type === "Audio" && s.IsDefault)?.Index;
   const subtitleIndex = opts.subtitleIndex ?? source.DefaultSubtitleStreamIndex;
   // A native player switches the file's own tracks itself, so only this page's player
   // needs the server to build a stream for a track choice.

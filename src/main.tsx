@@ -25,6 +25,14 @@ applyReduceMotion();
 // Uncaught errors go into the diagnostics report (Profile → Settings → Help).
 installErrorLogging();
 
+// A slow or unreachable font host must never block the local interface.
+window.addEventListener("load", () => {
+  const sheet = document.createElement("link");
+  sheet.rel = "stylesheet";
+  sheet.href = "https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400..800;1,400..800&family=Inter:ital,wght@0,400..700;1,400..700&display=swap";
+  document.head.appendChild(sheet);
+}, { once: true });
+
 // Pictures that failed while the server couldn't read them come back by themselves.
 installImageRecovery();
 

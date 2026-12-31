@@ -12,6 +12,7 @@ import { useSeasonTotal } from "@/features/details/useSeasonTotal";
 interface SlideProps {
   item: BaseItem;
   config: MediaBarConfig;
+  imageWidth: number;
   active: boolean;
   position: number;
   total: number;
@@ -150,10 +151,10 @@ function SpecTable({ item, rows: maxRows }: { item: BaseItem; rows: number }) {
 }
 
 export const Slide = forwardRef<HTMLDivElement, SlideProps>(function Slide(
-  { item, config, active, position, total, listTitle, withVideo, hasTrailer, favorite, progressKey, progressRunning, onPlay, onDetails, onFavorite },
+  { item, config, imageWidth, active, position, total, listTitle, withVideo, hasTrailer, favorite, progressKey, progressRunning, onPlay, onDetails, onFavorite },
   trailerHostRef,
 ) {
-  const backdrop = backdropImage(item, 1920);
+  const backdrop = backdropImage(item, imageWidth);
   const logo = logoImage(item, 800);
   const poster = posterImage(item, 400);
   const placeholder = config.useBlurHashPlaceholder ? blurHashToDataUrl(backdrop?.blurHash) : undefined;

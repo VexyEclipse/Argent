@@ -281,12 +281,14 @@ export function useUpcomingSync(openPath: (path: string) => void) {
   }, [openPath]);
   useEffect(() => {
     if (!userId || !prefs.tvmaze) return;
-    const run = () => refreshUpcoming(userId);
+    const run = () => { if (!document.hidden && !document.documentElement.hasAttribute("data-in-tray")) void refreshUpcoming(userId); };
+    document.addEventListener("visibilitychange", run);
     const first = window.setTimeout(run, 8_000);
     const hourly = window.setInterval(run, 3_600_000);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(hourly);
+      document.removeEventListener("visibilitychange", run);
     };
   }, [userId, prefs.tvmaze]);
 }

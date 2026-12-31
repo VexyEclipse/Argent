@@ -1,10 +1,12 @@
 import { getItems } from "@/api/jellyfin";
+
 // For explicit track filters only. Keep the compact language sets, never entire video sources.
 type Track = { Type: string; Language?: string };
 export async function collectTracks(signal?: AbortSignal) {
   const tracks = new Map<string, Track[]>();
   let last = "";
   for (let startIndex = 0; ; ) {
+    signal?.throwIfAborted();
     const page = await getItems(
       {
         includeItemTypes: ["Episode", "Movie"],
@@ -19,7 +21,8 @@ export async function collectTracks(signal?: AbortSignal) {
       },
       signal,
     );
-    if (!page.Items.length || last === page.Items[0].Id) break;
+    if (!page.Items.length) break;
+    if (last === page.Items[0].Id) throw new Error("Track scan did not advance");
     last = page.Items[0].Id;
     for (const i of page.Items) {
       const key = i.SeriesId || i.Id;

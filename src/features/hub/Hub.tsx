@@ -5,7 +5,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useLibraryIndex, type IndexEntry } from "@/api/libraryIndex";
 import { normaliseTitle } from "@/api/titles";
 import { getEpisodes, getItemFull } from "@/api/jellyfin";
-import { Art, ArtProvider, Spotlight, Meter, useLibraryItems } from "./Presentation";
+import { Art, ArtProvider, useArtItems, Spotlight, Meter, useLibraryItems } from "./Presentation";
 import { Discover } from "./Discover";
 import { Calendar } from "./Calendar";
 import { useVault } from "@/features/vault/store";
@@ -66,7 +66,7 @@ export default function Hub() {
           </Link>
         ))}
       </nav>
-      <ArtProvider id={id}>
+      <ArtProvider id={id} full={!["history", "health", "queue"].includes(tab)}>
         {tab === "history" ? (
           <History />
         ) : tab === "queue" ? (
@@ -539,6 +539,7 @@ function Match({ entry, index, linked, related }: MatchProps) {
 
 function Queue() {
   const q = useQueue();
+  const items = useArtItems(q.ids);
   return (
     <>
       {!q.ids.length ? (
@@ -560,7 +561,7 @@ function Queue() {
       {q.ids.map((k, i) => (
         <div className="hub-line" key={k}>
           <span>{i + 1}</span>
-          <Art id={k} name={q.list[k].name} />
+          <Art id={k} item={items.get(k)} name={q.list[k].name} />
           <Link className="hub-grow" to={"/details/" + k}>
             {q.list[k].name}
           </Link>

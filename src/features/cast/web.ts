@@ -30,15 +30,18 @@ export function fromWeb(): CastBridge {
 
   async function listen(stop: AbortController, started: () => void) {
     let after = -1;
+    let delay = RETRY_MS;
     while (!stop.signal.aborted) {
       try {
         const { next, events } = await ask<{ next: number; events: WebCastEvent[] }>(`events?after=${after}`, { signal: stop.signal });
+        delay = RETRY_MS;
         after = next;
         if (!stop.signal.aborted) for (const e of events) listeners.forEach((fn) => fn(e));
       } catch {
         // The phone slept, or the computer is off: asked again until nobody listens.
         started();
-        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, RETRY_MS));
+        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, delay));
+        delay = Math.min(30_000, delay * 2);
       }
       started();
     }

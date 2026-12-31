@@ -25,9 +25,29 @@ function emit() {
   listeners.forEach((fn) => fn());
 }
 
+let cached: { key: string; raw: string | null; value: Feedback } | undefined;
+
 export function readFeedback(userId: string): Feedback {
   try {
-    const parsed = JSON.parse(localStorage.getItem(key(userId)) || "null");
+    const name = key(userId);
+    const raw = localStorage.getItem(name);
+    if (cached?.key === name && cached.raw === raw) return cached.value;
+    const value = parseFeedback(raw);
+    cached = { key: name, raw, value };
+    return value;
+  } catch {
+    return empty();
+  }
+}
+
+function editFeedback(userId: string): Feedback {
+  const { dismissed, impressions } = readFeedback(userId);
+  return { dismissed: { ...dismissed }, impressions: { ...impressions } };
+}
+
+function parseFeedback(raw: string | null): Feedback {
+  try {
+    const parsed = JSON.parse(raw || "null");
     if (parsed?.dismissed && parsed?.impressions) return parsed;
   } catch {
     /* ignore */
@@ -66,7 +86,7 @@ function reconcile(id: string, prefs?: Record<string, string | null>) {
     return out;
   };
   const undo = latest(removed(id), read("undone"));
-  const f = readFeedback(id);
+  const f = editFeedback(id);
   f.dismissed = latest(f.dismissed, read("dismissed"));
   for (const [k, v] of Object.entries(undo)) if (v >= f.dismissed[k]) delete f.dismissed[k];
   localStorage.setItem(undoKey(id), JSON.stringify(undo));
@@ -111,20 +131,20 @@ export async function pullFromServer(userId: string) {
 }
 
 export function dismiss(userId: string, itemId: string) {
-  const f = readFeedback(userId);
+  const f = editFeedback(userId);
   f.dismissed[itemId] = Date.now();
   write(userId, f);
 }
 
 export function undoDismiss(userId: string, itemId: string) {
-  const f = readFeedback(userId);
+  const f = editFeedback(userId);
   forget(userId, [itemId]);
   delete f.dismissed[itemId];
   write(userId, f);
 }
 
 export function clearDismissed(userId: string) {
-  const f = readFeedback(userId);
+  const f = editFeedback(userId);
   forget(userId, Object.keys(f.dismissed));
   f.dismissed = {};
   write(userId, f);
@@ -141,14 +161,14 @@ function writeImpressions(userId: string, f: Feedback) {
 
 /** These picks have been on screen, long enough to be looked at. */
 export function recordImpressions(userId: string, itemIds: string[]) {
-  const f = readFeedback(userId);
+  const f = editFeedback(userId);
   const now = Date.now();
   for (const id of itemIds) f.impressions[id] = noteShown(f.impressions[id], now);
   writeImpressions(userId, f);
 }
 
 export function recordOpen(userId: string, itemId: string) {
-  const f = readFeedback(userId);
+  const f = editFeedback(userId);
   f.impressions[itemId] = noteOpened(f.impressions[itemId], Date.now());
   writeImpressions(userId, f);
 }

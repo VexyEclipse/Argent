@@ -14,13 +14,11 @@ import { getUsers, applyVisibility, usersByShortId } from "./access";
 import { forgetPosters, keepPosters } from "./artwork";
 import {
   applyScan,
-  emptyVault,
   forget,
   importInto,
   keyOfItem,
   markResetPeak,
   mergeCustomPrefs,
-  normalise,
   parseImport,
   pruneRemoved,
   setHidden,
@@ -31,6 +29,9 @@ import {
   type VaultEntry,
   type VaultState,
 } from "./logic";
+import { accountLifetime } from "@/api/active";
+import { cachedVault, persistVault } from "./storage";
+import { showToast } from "@/components/Toast";
 import { readLibrary } from "./scan";
 
 const PREFS_ID = "argent-vault";
@@ -56,34 +57,15 @@ const emit = () => listeners.forEach((fn) => fn());
 
 // ---- the list ---------------------------------------------------------------------------------
 
-// useSyncExternalStore needs the same object back until something changes.
-let cache: { userId: string; raw: string | null; state: VaultState } = { userId: "", raw: null, state: emptyVault() };
-
 export function readVault(userId: string): VaultState {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(storageKey(userId));
-  } catch {
-    /* ignore */
-  }
-  if (userId === cache.userId && raw === cache.raw) return cache.state;
-  let state = emptyVault();
-  try {
-    state = normalise(JSON.parse(raw || "null"));
-  } catch {
-    /* ignore */
-  }
-  cache = { userId, raw, state };
-  return state;
+  return cachedVault(storageKey(userId));
 }
 
 function write(userId: string, state: VaultState, sync = true) {
-  try {
-    localStorage.setItem(storageKey(userId), JSON.stringify(state));
-  } catch {
-    /* full or blocked: the in-memory copy still works this session */
-    cache = { userId, raw: null, state };
-  }
+  const key = storageKey(userId);
+  void persistVault(key, state).catch(() => {
+    if (storageKey(userId) === key) showToast("Vault changes are in memory only. Free some device storage and retry.");
+  });
   emit();
   if (!sync) return;
   queueSave(PREFS_ID, userId);
@@ -102,8 +84,9 @@ registerSave(PREFS_ID, async (userId, c) => {
   const current = await c.request<DisplayPreferences>(prefsPath, { query });
   if (client() !== c) throw new Error("Profile changed");
   // Fold in anything another device saved meanwhile before overwriting.
-  const merged = mergeCustomPrefs(readVault(userId), current?.CustomPrefs);
-  write(userId, merged, false);
+  const local = readVault(userId);
+  const merged = mergeCustomPrefs(local, current?.CustomPrefs);
+  if (merged !== local) write(userId, merged, false);
   const body: DisplayPreferences = { ...current, CustomPrefs: { ...(current?.CustomPrefs ?? {}), ...toCustomPrefs(merged) } };
   await c.request<void>(prefsPath, { method: "POST", query, body });
 });
@@ -120,7 +103,7 @@ async function pullFromServer(userId: string) {
     if (c !== client()) return;
     const local = readVault(userId);
     const merged = mergeCustomPrefs(local, prefs?.CustomPrefs);
-    if (JSON.stringify(merged) !== JSON.stringify(local)) write(userId, merged, false);
+    if (merged !== local) write(userId, merged, false);
   } catch {
     pulled.delete(storageKey(userId));
   }
@@ -222,13 +205,15 @@ function announce(gone: VaultEntry[]) {
 }
 
 /** Hides re-added titles again (they came back without their tags), and private ones from new users. */
-async function reapply(userId: string, jobs: ScanResult["reapply"], users: User[]) {
+async function reapply(userId: string, jobs: ScanResult["reapply"], users: User[], signal: AbortSignal) {
   const byShort = usersByShortId(users);
   for (const job of jobs) {
+    signal.throwIfAborted();
     const owner = job.owner ? byShort.get(job.owner) : undefined;
     const hideFrom = job.hiddenFrom.map((s) => byShort.get(s)).filter((u): u is User => Boolean(u) && u!.Id !== owner?.Id);
     if (!hideFrom.length) continue;
     const failed = await applyVisibility([{ Id: job.itemId }], hideFrom, owner?.Id).catch(() => [job.itemId]);
+    signal.throwIfAborted();
     if (!failed.length)
       write(
         userId,
@@ -242,18 +227,50 @@ async function reapply(userId: string, jobs: ScanResult["reapply"], users: User[
   }
 }
 
+async function compareInventory(args: Parameters<typeof applyScan>, signal: AbortSignal): Promise<ScanResult> {
+  if (args[1].length < 1000 || typeof Worker === "undefined") return applyScan(...args);
+  let worker: Worker | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    const job = worker = new Worker(new URL("./scan.worker.ts", import.meta.url), { type: "module" });
+    return await new Promise<ScanResult>((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      job.onmessage = e => resolve(e.data);
+      job.onerror = e => { e.preventDefault(); reject(e); };
+      job.onmessageerror = reject;
+      job.postMessage(args);
+    });
+  } catch {
+    signal.throwIfAborted();
+    return applyScan(...args);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+    worker?.terminate();
+  }
+}
+
 /** Checks the library now. One check at a time per user; a second call joins the first. */
-export function checkVault(userId: string, admin: boolean): Promise<CheckOutcome> {
-  const running = inflight.get(userId);
+export function checkVault(userId: string, admin: boolean, background?: AbortSignal): Promise<CheckOutcome> {
+  const key = storageKey(userId);
+  const running = inflight.get(key);
   if (running) return running;
+  const lifetime = accountLifetime();
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const abort = () => controller.abort();
+  lifetime.addEventListener("abort", abort, { once: true });
+  background?.addEventListener("abort", abort, { once: true });
   const job = (async (): Promise<CheckOutcome> => {
     setStatus({ checking: true, error: null });
     try {
       const session = client();
       await pullFromServer(userId);
+      signal.throwIfAborted();
       const { ratings, removed } = readRatings(userId);
       const users = admin ? await getUsers().catch(() => null) : null;
-      const titles = await readLibrary({ tags: admin, ratingOf: (id) => ratings[id]?.stars });
+      const titles = await readLibrary({ tags: admin, signal, ratingOf: (id) => ratings[id]?.stars });
+      signal.throwIfAborted();
       if (client() !== session) throw new Error("Profile changed");
       for (const t of titles) if (removed[t.id] && !ratings[t.id]) t.ratingRemoved = true;
       const current = readVault(userId);
@@ -261,7 +278,17 @@ export function checkVault(userId: string, admin: boolean): Promise<CheckOutcome
       // Nothing at all while the Vault knows a library full of titles: far more likely a
       // server hiccup than everything gone at once. Try again later rather than raise alarms.
       if (!titles.length && inLibrary >= 5) throw new Error("The server didn't list any titles. Trying again later.");
-      const result = applyScan(current, titles, Date.now(), { tags: admin, users: users?.map((u) => shortId(u.Id)) });
+      const options = { tags: admin, users: users?.map((u) => shortId(u.Id)) };
+      let result = await compareInventory([current, titles, Date.now(), options], signal);
+      signal.throwIfAborted();
+      // Allow input and paint between worker deserialization and the IndexedDB copy.
+      if (titles.length >= 1000) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        signal.throwIfAborted();
+      }
+      // A local edit or server merge during worker execution wins over the old snapshot.
+      const latest = readVault(userId);
+      if (latest !== current) result = applyScan(latest, titles, Date.now(), options);
       // Quarantine an abrupt loss for one more matching scan.
       const suspect = metaKey(userId) + ".suspect";
       const losses = result.newlyMissing;
@@ -274,26 +301,32 @@ export function checkVault(userId: string, admin: boolean): Promise<CheckOutcome
         throw new Error("Check storage before rescanning. Last good scan retained. " + report);
       }
       localStorage.removeItem(suspect);
-      write(userId, pruneRemoved(result.state), result.changed);
+      const pruned = pruneRemoved(result.state);
+      if (result.changed || pruned !== result.state) write(userId, pruned, result.changed);
       writeMeta(userId, { checkedAt: Date.now() });
       if (losses.length < 5) announce(losses.filter((e) => !e.hidden));
       else notify({ title: "Library changes", body: report, path: VAULT_PATH, tag: "vault-missing" });
-      if (users && result.reapply.length) await reapply(userId, result.reapply, users);
+      if (users && result.reapply.length) await reapply(userId, result.reapply, users, signal);
+      signal.throwIfAborted();
       const present = Object.entries(readVault(userId).entries).filter(([, e]) => !e.missing);
       void keepPosters(
         userId,
         present.map(([key, e]) => ({ key, id: e.id, tag: e.tag })),
+        lifetime,
       );
       setStatus({ checking: false, error: null });
       return { ok: true, missing: result.newlyMissing.length, returned: result.returned.length, added: result.added };
     } catch (e) {
-      setStatus({ checking: false, error: e instanceof Error ? e.message : "Couldn't check the library" });
+      if (!lifetime.aborted) setStatus({ checking: false, error: signal.aborted ? null : e instanceof Error ? e.message : "Couldn't check the library" });
       return { ok: false, missing: 0, returned: 0, added: 0 };
     } finally {
-      inflight.delete(userId);
+      controller.abort();
+      lifetime.removeEventListener("abort", abort);
+      background?.removeEventListener("abort", abort);
+      inflight.delete(key);
     }
   })();
-  inflight.set(userId, job);
+  inflight.set(key, job);
   return job;
 }
 
@@ -303,14 +336,30 @@ export function useVaultSync() {
   const userId = user?.Id ?? "";
   useEffect(() => {
     if (!userId) return;
+    if (!inflight.has(storageKey(userId))) setStatus({ checking: false, error: null });
+    const automatic = new AbortController();
+    let idle = 0;
+    let activeAt = 0;
+    const touch = () => { activeAt = Date.now(); };
+    window.addEventListener("keydown", touch);
+    window.addEventListener("scroll", touch, true);
     startMeta(userId);
     void pullFromServer(userId);
     const due = () => {
-      if (Date.now() - readMeta(userId).checkedAt >= CHECK_EVERY && !document.hidden) void checkVault(userId, isAdmin);
+      window.clearTimeout(idle);
+      if (document.hidden || document.documentElement.hasAttribute("data-in-tray") || Date.now() - readMeta(userId).checkedAt < CHECK_EVERY) return;
+      if (Date.now() - activeAt < 2000) idle = window.setTimeout(due, 2200);
+      else void checkVault(userId, isAdmin, automatic.signal);
     };
     const first = window.setTimeout(due, FIRST_CHECK_AFTER);
+    document.addEventListener("visibilitychange", due);
     const every = window.setInterval(due, 30 * 60_000);
     return () => {
+      automatic.abort();
+      window.removeEventListener("keydown", touch);
+      window.removeEventListener("scroll", touch, true);
+      document.removeEventListener("visibilitychange", due);
+      window.clearTimeout(idle);
       window.clearTimeout(first);
       window.clearInterval(every);
     };

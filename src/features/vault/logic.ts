@@ -167,44 +167,56 @@ export interface ShowSummary {
  * ("E01-E02") counts as both.
  */
 export function summariseEpisodes(episodes: EpisodeLite[]): Map<string, ShowSummary> {
+  const summary = episodeAccumulator();
+  summary.add(episodes);
+  return summary.finish();
+}
+
+export function episodeAccumulator() {
   const shows = new Map<string, { seasons: Map<string, Set<string>>; played: Set<string>; last?: VaultLast }>();
-  for (const ep of episodes) {
-    if (!ep.SeriesId || ep.LocationType === "Virtual") continue;
-    let show = shows.get(ep.SeriesId);
-    if (!show) shows.set(ep.SeriesId, (show = { seasons: new Map(), played: new Set() }));
-    const season = String(ep.ParentIndexNumber ?? 1);
-    const numbers: string[] = [];
-    if (isNum(ep.IndexNumber)) {
-      const end =
-        isNum(ep.IndexNumberEnd) && ep.IndexNumberEnd > ep.IndexNumber && ep.IndexNumberEnd - ep.IndexNumber < 500 ? ep.IndexNumberEnd : ep.IndexNumber;
-      for (let n = ep.IndexNumber; n <= end; n++) numbers.push(`${season}:${n}`);
-    } else numbers.push(`${season}:id-${ep.Id}`);
-    let set = show.seasons.get(season);
-    if (!set) show.seasons.set(season, (set = new Set()));
-    for (const n of numbers) set.add(n);
-    if (ep.UserData?.Played) for (const n of numbers) show.played.add(n);
-    const at = Date.parse(ep.UserData?.LastPlayedDate ?? "");
-    if (ep.UserData?.Played && Number.isFinite(at) && at > (show.last?.at ?? 0)) {
-      const code = isNum(ep.IndexNumber) ? `S${season} · E${ep.IndexNumber}` : `Season ${season}`;
-      show.last = { code, name: ep.Name, at };
+  function add(episodes: EpisodeLite[]) {
+    for (const ep of episodes) {
+      if (!ep.SeriesId || ep.LocationType === "Virtual") continue;
+      let show = shows.get(ep.SeriesId);
+      if (!show) shows.set(ep.SeriesId, (show = { seasons: new Map(), played: new Set() }));
+      const season = String(ep.ParentIndexNumber ?? 1);
+      const numbers: string[] = [];
+      if (isNum(ep.IndexNumber)) {
+        const end =
+          isNum(ep.IndexNumberEnd) && ep.IndexNumberEnd > ep.IndexNumber && ep.IndexNumberEnd - ep.IndexNumber < 500 ? ep.IndexNumberEnd : ep.IndexNumber;
+        for (let n = ep.IndexNumber; n <= end; n++) numbers.push(`${season}:${n}`);
+      } else numbers.push(`${season}:id-${ep.Id}`);
+      let set = show.seasons.get(season);
+      if (!set) show.seasons.set(season, (set = new Set()));
+      for (const n of numbers) set.add(n);
+      if (ep.UserData?.Played) for (const n of numbers) show.played.add(n);
+      const at = Date.parse(ep.UserData?.LastPlayedDate ?? "");
+      if (ep.UserData?.Played && Number.isFinite(at) && at > (show.last?.at ?? 0)) {
+        const code = isNum(ep.IndexNumber) ? `S${season} · E${ep.IndexNumber}` : `Season ${season}`;
+        show.last = { code, name: ep.Name, at };
+      }
     }
   }
-  const out = new Map<string, ShowSummary>();
-  for (const [id, show] of shows) {
-    const perSeason: Record<string, number> = {};
-    for (const [season, set] of show.seasons) perSeason[season] = set.size;
-    // Only episodes still in the library count as watched.
-    let watched = 0;
-    for (const set of show.seasons.values()) for (const n of set) if (show.played.has(n)) watched++;
-    const inventory: Inventory = {};
-    for (const [s, set] of show.seasons)
-      inventory[s] = [...set]
-        .map((n) => Number(n.split(":")[1]))
-        .filter(Number.isSafeInteger)
-        .sort((a, b) => a - b);
-    out.set(id, { inventory, perSeason, watched, last: show.last });
+  function finish() {
+    const out = new Map<string, ShowSummary>();
+    for (const [id, show] of shows) {
+      const perSeason: Record<string, number> = {};
+      for (const [season, set] of show.seasons) perSeason[season] = set.size;
+      // Only episodes still in the library count as watched.
+      let watched = 0;
+      for (const set of show.seasons.values()) for (const n of set) if (show.played.has(n)) watched++;
+      const inventory: Inventory = {};
+      for (const [s, set] of show.seasons)
+        inventory[s] = [...set]
+          .map((n) => Number(n.split(":")[1]))
+          .filter(Number.isSafeInteger)
+          .sort((a, b) => a - b);
+      out.set(id, { inventory, perSeason, watched, last: show.last });
+    }
+    shows.clear();
+    return out;
   }
-  return out;
+  return { add, finish };
 }
 
 const total = (perSeason?: Record<string, number>) => Object.values(perSeason ?? {}).reduce((a, b) => a + b, 0);
@@ -241,9 +253,17 @@ function matchKeys(t: { type: VaultType; name: string; year?: number; ids?: Reco
 }
 
 /** The fields a change in which is worth syncing (not just "seen again"). */
-function fingerprint(e: VaultEntry): string {
-  const { seen: _seen, at: _at, ...rest } = e;
-  return JSON.stringify(rest);
+function equivalent(a: unknown, b: unknown, entry = false): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => equivalent(value, b[i]));
+  // Normalisation and server merges can reorder fields. Compare the values and
+  // ignore only the two top-level timestamps that change on a routine scan.
+  const relevant = (key: string) => !entry || (key !== "seen" && key !== "at");
+  const keys = Object.keys(a).filter(relevant);
+  return keys.length === Object.keys(b).filter(relevant).length && keys.every(key =>
+    Object.hasOwn(b, key) && equivalent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
 export interface ScanResult {
@@ -384,7 +404,7 @@ export function applyScan(state: VaultState, titles: ScanTitle[], now = Date.now
     const clean = stripUndefined(next);
     if (before?.missing) result.returned.push(clean);
     if (!before) result.added++;
-    if (!before || fingerprint(clean) !== fingerprint(before)) {
+    if (!before || !equivalent(clean, before, true)) {
       clean.at = now;
       result.changed = true;
     }
@@ -585,6 +605,7 @@ export function toCustomPrefs(state: VaultState): Record<string, string> {
 
 /** Each title's latest change wins, whichever device made it. */
 export function mergeCustomPrefs(local: VaultState, prefs: Record<string, string | null> | undefined): VaultState {
+  let changed = false;
   const merged: VaultState = { entries: { ...local.entries }, removed: { ...local.removed } };
   for (const [k, raw] of Object.entries(prefs ?? {})) {
     if (!raw || !k.startsWith(ITEM)) continue;
@@ -600,6 +621,7 @@ export function mergeCustomPrefs(local: VaultState, prefs: Record<string, string
     const removedAt = (value as { removedAt?: unknown })?.removedAt;
     if (isNum(removedAt)) {
       if (removedAt > localAt) {
+        changed = true;
         delete merged.entries[key];
         merged.removed[key] = removedAt;
       }
@@ -607,11 +629,12 @@ export function mergeCustomPrefs(local: VaultState, prefs: Record<string, string
     }
     const entry = readEntry(value);
     if (entry && entry.at > localAt) {
+      changed = true;
       merged.entries[key] = mine ? { ...entry, added: Math.min(entry.added, mine.added) } : entry;
       delete merged.removed[key];
     }
   }
-  return merged;
+  return changed ? merged : local;
 }
 
 /** Tombstones older than this are dropped; every device has long since heard of them. */

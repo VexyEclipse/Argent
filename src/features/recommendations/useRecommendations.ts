@@ -1,4 +1,4 @@
-import { popularTitles, snapshot as rankingSnapshot } from "./evaluation";
+import { snapshot as rankingSnapshot } from "./evaluation";
 import { reactions, muted } from "@/features/hub/state";
 import { accountStorage } from "@/api/pending";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -6,11 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { BaseItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { readRatings, subscribeRatings } from "@/features/ratings/store";
-import { dayOf, endOfDay, recommend, type Reason, type ScoredItem, type Strength } from "./engine";
+import { dayOf, endOfDay, type Reason, type ScoredItem, type Strength } from "./engine";
 import { fetchHistory, fetchPersonHits, libraryQuery } from "./data";
 import { dismiss, pullFromServer, readFeedback, subscribeFeedback } from "./feedback";
 import { copiesIn, engineInput, startedIds } from "./input";
-import { similarityOf } from "./similar";
+import { useRanking } from "./useRanking";
 
 export interface UiPick {
   item: BaseItem;
@@ -93,6 +93,13 @@ function useToday() {
   return now;
 }
 
+// Give the first visible Home requests a head start. Keep both queries in flight
+// so other consumers can still join the same library request during this time.
+async function afterFirstRows(signal: AbortSignal) {
+  await new Promise(resolve => setTimeout(resolve, 64));
+  signal.throwIfAborted();
+}
+
 /** Library + history are cached separately so a new watch only refetches history. */
 export function useRecommendations(enabled = true) {
   const { user } = useAuth();
@@ -108,30 +115,58 @@ export function useRecommendations(enabled = true) {
     if (enabled && userId) pullFromServer(userId);
   }, [enabled, userId]);
 
-  const library = useQuery({ ...libraryQuery(userId), enabled: enabled && Boolean(userId) });
-  const history = useQuery({ queryKey: ["rec", "history", userId], queryFn: () => fetchHistory(), staleTime: 2 * 60_000, enabled: enabled && Boolean(userId) });
+  const catalog = libraryQuery(userId);
+  const library = useQuery({
+    ...catalog,
+    enabled: enabled && Boolean(userId),
+    queryFn: async ({ signal }) => {
+      await afterFirstRows(signal);
+      return catalog.queryFn({ signal });
+    },
+  });
+  const history = useQuery({
+    queryKey: ["rec", "history", userId],
+    queryFn: async ({ signal }) => {
+      await afterFirstRows(signal);
+      return fetchHistory(signal);
+    },
+    staleTime: 2 * 60_000,
+    enabled: enabled && Boolean(userId),
+  });
 
+  const copies = useMemo(() => enabled && library.data ? copiesIn(library.data) : new Map<string, string[]>(), [enabled, library.data]);
+  const inputs = useMemo(() => enabled && library.data && history.data
+    ? engineInput(library.data, history.data, myRatings, now, copies)
+    : null, [enabled, library.data, history.data, myRatings, now, copies]);
+  const [evaluate] = useState(() => {
+    try { return !localStorage.getItem(accountStorage("argent.rec.evaluation", userId)); }
+    catch { return false; }
+  });
   const people = useQuery({
     queryKey: ["rec", "people", userId, history.data?.signature, library.data?.length, dayOf(now)],
-    queryFn: () =>
-      fetchPersonHits(engineInput(library.data!, history.data!, readRatings(userId).ratings, now).history, library.data!, readFeedback(userId), now),
+    queryFn: ({ signal }) => fetchPersonHits(inputs!.history, library.data!, readFeedback(userId), now, signal),
     enabled: enabled && Boolean(library.data && history.data),
     staleTime: 10 * 60_000,
     // After watching something, the rows stay up and re-rank on what's known while this is looked up again.
     placeholderData: (before, query) => (query?.queryKey[2] === userId ? before : undefined),
   });
 
+  // If enrichment is slow, keep the last rows or show an initial pass.
+  const [provisional, allowProvisional] = useState(false);
+  useEffect(() => {
+    if (!inputs || people.data || snapshot) return;
+    const timer = setTimeout(() => allowProvisional(true), 500);
+    return () => clearTimeout(timer);
+  }, [inputs, people.data, snapshot]);
+  const task = useMemo(() => inputs && (people.data || provisional)
+    ? { ...inputs, personHits: people.data ?? new Map<string, string[]>(), feedback: readFeedback(userId), now }
+    : null, [inputs, people.data, provisional, feedbackVersion, userId, now]);
+  const ranking = useRanking(enabled ? library.data : undefined, task, evaluate && !!people.data);
+  const raw = ranking?.result;
+  const enriched = !!people.data && ranking?.input === task;
   const result = useMemo<UiResult | null>(() => {
-    if (!enabled || !library.data || !history.data || !people.data) return null;
+    if (!library.data || !raw) return null;
     const byId = new Map(library.data.map((i) => [i.Id, i]));
-    const copies = copiesIn(library.data);
-    const raw = recommend({
-      ...engineInput(library.data, history.data, myRatings, now),
-      personHits: people.data,
-      feedback: readFeedback(userId),
-      similarity: similarityOf(library.data),
-      now,
-    });
     const ui = (list: ScoredItem[]) =>
       list.flatMap((s) => {
         const item = byId.get(s.item.id);
@@ -142,22 +177,17 @@ export function useRecommendations(enabled = true) {
       discover: ui(raw.discover),
       sections: raw.sections.map((s) => ({ ...s, items: ui(s.items), about: s.id.startsWith("seed:") ? byId.get(s.id.slice(5)) : undefined })),
       personalised: raw.personalised,
-      topGenres: [...raw.profile.genres.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([g]) => g),
+      topGenres: raw.topGenres,
       genreCounts: library.data.reduce((m, i) => {
         i.Genres?.forEach((g) => m.set(g, (m.get(g) ?? 0) + 1));
         return m;
       }, new Map<string, number>()),
     };
-    // feedbackVersion re-scores after a dismissal, myRatings after a rating.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, library.data, history.data, people.data, userId, feedbackVersion, myRatings, now]);
+  }, [library.data, raw, copies]);
 
   useEffect(() => {
-    if (result && userId) saveSnapshot(userId, result);
-  }, [result, userId]);
+    if (result && enriched && userId) saveSnapshot(userId, result);
+  }, [result, userId, enriched]);
 
   // A dismissal made before the fresh result lands still hides the title, and so does watching
   // it, whichever copy: coming back from a film, the history is here well before the library.
@@ -200,12 +230,11 @@ export function useRecommendations(enabled = true) {
   }, [source, responses]);
   useEffect(() => {
     // Keep a small prospective sample. Rebuilding the past from today's library would leak later scores.
-    if (!result || !data || !history.data || !library.data || !userId || data.recommended.length === 0) return;
+    if (!raw || !enriched || !result || !data || !history.data || !library.data || !userId || data.recommended.length === 0) return;
     try {
       const key = accountStorage("argent.rec.evaluation", userId);
       if (localStorage.getItem(key)) return;
-      const inputs = engineInput(library.data, history.data, myRatings, now);
-      const popular = popularTitles({ ...inputs, feedback: readFeedback(userId) }).filter((key) => !muted(responses[key]));
+      const popular = raw.popular.filter((key) => !muted(responses[key]));
       localStorage.setItem(
         key,
         JSON.stringify(
@@ -219,12 +248,13 @@ export function useRecommendations(enabled = true) {
     } catch {
       /* Local evaluation is optional. */
     }
-  }, [userId, result, data, history.data, library.data, myRatings, now, responses]);
+  }, [userId, result, data, history.data, library.data, raw, enriched, responses]);
   return {
     data,
+    genres: data ?? snapshot,
     /** Which day the rows are for. */
     day: dayOf(now),
-    isLoading: !data && (library.isPending || history.isPending || people.isPending),
+    isLoading: enabled && !data && !(library.error || history.error || people.error),
     error: enabled && (library.error || history.error || people.error),
     retry: () => {
       for (const query of [library, history, people]) if (query.isError) void query.refetch();

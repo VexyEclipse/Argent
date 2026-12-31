@@ -1,7 +1,7 @@
 {
   "name": "argent",
   "private": true,
-  "version": "0.8.46",
+  "version": "0.8.47",
   "description": "A premium, cinematic media frontend.",
   "type": "module",
   "scripts": {
@@ -52,6 +52,7 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/**/*.map",
       "electron/**/*",
       "build/icon.png",
       "package.json"

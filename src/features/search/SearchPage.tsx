@@ -7,6 +7,7 @@ import { CARD_FIELDS, client, getGenres, getItems } from "@/api/jellyfin";
 import { personImage } from "@/api/images";
 import { yearOf } from "@/api/format";
 import { useLibraryGroups } from "@/api/libraries";
+import { useTracks } from "./useTracks";
 import { useLibraryIndex } from "@/api/libraryIndex";
 import type { BaseItem, ItemsResult } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
@@ -125,6 +126,24 @@ export default function SearchPage() {
   const enabled = term.length >= 2;
   const itemTypes = filter === "all" ? ["Movie", "Series", "Episode", "BoxSet"] : ["Movie", "Series", "Episode", "BoxSet"].includes(filter) ? [filter] : [];
 
+  const genres = useQuery({
+    queryKey: ["search", "genres"],
+    queryFn: () => getGenres({ includeItemTypes: ["Movie", "Series"] }).then((r) => r.Items),
+    staleTime: 30 * 60_000,
+  });
+
+  // Smart Search: "90s comedies under 2 hours", "anime from MAPPA", "like Interstellar".
+  const genreNames = useMemo(() => (genres.data ?? []).map((g) => g.Name), [genres.data]);
+  const animeScope = params.get("animeLibraries") ?? "";
+  const smart = useMemo<SmartQuery>(() => {
+    const q = parseSmartQuery(term, { genres: genreNames });
+    // The Movies or Series filter narrows a smart search too.
+    if ((filter === "Movie" || filter === "Series") && !q.kinds.length) q.kinds = [filter];
+    if (filter === "Anime" && !q.kinds.includes("Anime")) q.kinds.push("Anime");
+    if (q.kinds.includes("Anime") && animeScope) q.animeLibraries = animeScope.split(",").filter(Boolean);
+    return q;
+  }, [term, genreNames, filter, animeScope]);
+  const smartOn = enabled && (filter === "Anime" || (isSmart(smart) && (filter === "all" || filter === "Movie" || filter === "Series")));
   // Each request is cancelled when the term changes (React Query passes the signal).
   const items = useQuery<BaseItem[]>({
     queryKey: ["search", "items", term, itemTypes],
@@ -150,47 +169,32 @@ export default function SearchPage() {
       const [actors, directors] = await Promise.all([persons(term, ["Actor", "GuestStar"], signal), persons(term, ["Director", "Writer"], signal)]);
       return { actors: actors.Items, directors: directors.Items };
     },
-    enabled: enabled && (filter === "all" || filter === "people"),
+    enabled: enabled && !smartOn && (filter === "all" || filter === "people"),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
-  const genres = useQuery({
-    queryKey: ["search", "genres"],
-    queryFn: () => getGenres({ includeItemTypes: ["Movie", "Series"] }).then((r) => r.Items),
-    staleTime: 30 * 60_000,
-  });
-
-  // Smart Search: "90s comedies under 2 hours", "anime from MAPPA", "like Interstellar".
-  const genreNames = useMemo(() => (genres.data ?? []).map((g) => g.Name), [genres.data]);
-  const animeScope = params.get("animeLibraries") ?? "";
-  const smart = useMemo<SmartQuery>(() => {
-    const q = parseSmartQuery(term, { genres: genreNames });
-    // The Movies or Series filter narrows a smart search too.
-    if ((filter === "Movie" || filter === "Series") && !q.kinds.length) q.kinds = [filter];
-    if (filter === "Anime" && !q.kinds.includes("Anime")) q.kinds.push("Anime");
-    if (q.kinds.includes("Anime") && animeScope) q.animeLibraries = animeScope.split(",").filter(Boolean);
-    return q;
-  }, [term, genreNames, filter, animeScope]);
-  const smartOn = enabled && (filter === "Anime" || (isSmart(smart) && (filter === "all" || filter === "Movie" || filter === "Series")));
   const groups = useLibraryGroups();
-  const index = useLibraryIndex(enabled);
+  const needsIndex = Boolean(smart.like || smart.kinds.includes("Anime") || smart.text || smart.kinds.includes("Series"));
+  const lookup = enabled && (smartOn ? needsIndex : ["all", "Movie", "Series"].includes(filter));
+  const index = useLibraryIndex(lookup);
   const animeIds = useMemo(
     () => (groups.anime.length && index.data ? new Set(index.data.filter((e) => e.anime).map((e) => e.id)) : null),
     [groups.anime.length, index.data],
   );
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const needsIndex = Boolean(smart.like || smart.kinds.includes("Anime") || smart.text);
   const extra = usePersonalSearch();
+  const needsTracks = smartOn && !!(smart.audio || smart.subtitle);
+  const tracks = useTracks(needsTracks);
   const smartResults = useQuery({
-    queryKey: ["search", "smart", user?.Id, extra.version, JSON.stringify({ ...smart, chips: undefined }), animeIds?.size ?? 0],
+    queryKey: ["search", "smart", user?.Id, extra.version, JSON.stringify({ ...smart, chips: undefined }), animeIds?.size ?? 0, tracks.dataUpdatedAt],
     queryFn: ({ signal }) =>
       runSmartQuery(
         smart,
-        { ...extra, index: index.data, animeIds, similar: (id, limit, keep) => fetchSimilar(queryClient, user?.Id ?? "", id, limit, keep) },
+        { ...extra, tracks: tracks.data, index: index.data, animeIds, similar: (id, limit, keep) => fetchSimilar(queryClient, user?.Id ?? "", id, limit, keep) },
         signal,
       ),
-    enabled: smartOn && (!needsIndex || !index.isPending),
+    enabled: smartOn && (!needsTracks || !!tracks.data) && (!needsIndex || !index.isPending),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
@@ -203,7 +207,7 @@ export default function SearchPage() {
     return mergeGenres(all.filter((g) => g.Name.toLowerCase().includes(t)));
   }, [genres.data, term, enabled]);
 
-  const films = useFilmGroups(enabled);
+  const films = useFilmGroups(false);
   const byType = useMemo(() => {
     const list = sortItems(items.data ?? [], sort);
     return {
@@ -242,12 +246,12 @@ export default function SearchPage() {
   // Removing a chip removes the words that asked for it.
   const removeChip = (c: Chip) => setDraft((term.slice(0, c.span[0]) + term.slice(c.span[1])).replace(/\s+/g, " ").trim());
 
-  const loading = enabled && !smartOn && (items.isPending || people.isPending) && !items.data;
+  const loading = enabled && !smartOn && ((items.isEnabled && items.isPending) || (people.isEnabled && people.isPending)) && !items.data;
   // A search that failed isn't one that found nothing. What did come back still shows.
-  const failed = enabled && (smartOn ? smartResults : items.isError ? items : people);
+  const failed = enabled && (smartOn ? (tracks.isError ? tracks : smartResults) : items.isError ? items : people);
   const error = failed && failed.isError && !failed.data ? failed.error : null;
   const retry = () => {
-    for (const q of [items, people, smartResults, genres]) if (q.isError) q.refetch();
+    for (const q of [items, people, smartResults, genres, tracks]) if (q.isError) q.refetch();
   };
   const nothing =
     enabled &&

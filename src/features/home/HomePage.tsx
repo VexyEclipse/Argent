@@ -186,7 +186,7 @@ export function HomePage() {
     hasAnime && isShown("anime"),
   );
   const collections = useCollections(isShown("collections"));
-  const recs = useRecommendations(order.some((id) => isShown(id) && /^(personal-|recommended|discover|genres)/.test(id)));
+  const recs = useRecommendations(order.some((id) => isShown(id) && /^(personal-|recommended|discover)/.test(id)));
   const comingUp = useComingUp(isShown("coming-up"));
   const watchlist = useWatchlistItems(isShown("watchlist"));
   const watchlistToWatch = useMemo(() => (watchlist.data ?? []).filter((i) => !isFinished(i)).slice(0, 24), [watchlist.data]);
@@ -260,7 +260,7 @@ export function HomePage() {
     if (!section) return null;
     const lead = canLead(section.about) ? section.about : undefined;
     return (
-      <Row key={section.id} title={section.title} eyebrow={section.eyebrow} quiet={Boolean(lead)} className={lead ? "row--led" : undefined}>
+      <Row key={section.id} title={section.title} eyebrow={section.eyebrow} quiet={Boolean(lead)} className={lead ? "row--ranked row--led" : "row--ranked"}>
         {lead && <LeadCard key="lead" item={lead} eyebrow={section.eyebrow} />}
         {section.items.map((p) => (
           <PickCard key={p.item.Id} pick={p} onOpen={onOpen} />
@@ -328,7 +328,7 @@ export function HomePage() {
         title="Recommended For You"
         eyebrow={recs.data && !recs.data.personalised ? "Start watching to personalise" : "For " + (user?.Name ?? "you")}
         loading={recs.isLoading}
-        className="row--feature"
+        className="row--feature row--ranked"
         actions={
           (recs.data?.recommended.length ?? 0) > 0 && (
             <button className="chip" onClick={playSomething} title="Start a title picked for you">
@@ -398,7 +398,7 @@ export function HomePage() {
     ),
 
     discover: (recs.data?.discover.length ?? 0) > 0 && (
-      <Row key="discover" title="Discover" eyebrow="From your library" variant="landscape" className="row--wide">
+      <Row key="discover" title="Discover" eyebrow="From your library" variant="landscape" className="row--wide row--ranked">
         {recs.data?.discover.map((p) => (
           <PickCard key={p.item.Id} pick={p} onOpen={onOpen} wide />
         ))}
@@ -407,7 +407,7 @@ export function HomePage() {
 
     "personal-3": renderPersonal(2),
 
-    genres: <GenreRow key="genres" preferred={recs.data?.topGenres ?? []} counts={recs.data?.genreCounts} />,
+    genres: <GenreRow key="genres" preferred={recs.genres?.topGenres ?? []} counts={recs.genres?.genreCounts} />,
   };
   const rows = order
     .filter(isShown)

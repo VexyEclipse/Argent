@@ -76,17 +76,24 @@ async function keptTags(userId: string): Promise<Map<string, string>> {
  * Saves a small copy of each poster that isn't kept yet (or has changed), a few at a time.
  * Skipped on connections that ask to save data.
  */
-export async function keepPosters(userId: string, titles: { key: string; id: string; tag?: string }[]) {
+export async function keepPosters(userId: string, titles: { key: string; id: string; tag?: string }[], signal?: AbortSignal) {
   if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  if (!titles.some(t => t.tag) || !(await db())) return;
   const kept = await keptTags(userId);
+  let remaining = 8 * 1024 * 1024;
+  let next = 0;
   const todo = titles.filter((t) => t.tag && kept.get(t.key) !== t.tag);
   const worker = async () => {
-    for (let t = todo.shift(); t; t = todo.shift()) {
+    while (next < todo.length && remaining > 0 && !signal?.aborted) {
+      if (document.hidden || document.documentElement.hasAttribute("data-in-tray") || document.querySelector(".player")) break;
+      const t = todo[next++];
       try {
         const url = client().imageUrl(t.id, "Primary", { tag: t.tag, maxWidth: WIDTH, quality: 75 });
-        const res = await fetch(url, { credentials: "omit" });
+        const res = await fetch(url, { credentials: "omit", signal });
         if (!res.ok) continue;
         const blob = await res.blob();
+        if (signal?.aborted) return;
+        remaining -= blob.size;
         await run("readwrite", (s) => s.put({ tag: t.tag!, blob } satisfies Stored, posterKey(userId, t.key)));
         changed.add(posterKey(userId, t.key));
       } catch {
@@ -94,7 +101,7 @@ export async function keepPosters(userId: string, titles: { key: string; id: str
       }
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all([worker(), worker()]);
   if (changed.size) listeners.forEach((fn) => fn());
 }
 

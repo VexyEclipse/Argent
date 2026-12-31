@@ -266,6 +266,9 @@ function createWindow() {
   if (saved?.maximized) win.maximize();
 
   win.once("ready-to-show", () => win.show());
+  // Keep the playback and Cast clocks alive. Let optional work opt out of tray time.
+  win.on("hide", () => win.webContents.send("app:background", true));
+  win.on("show", () => win.webContents.send("app:background", false));
   win.on("close", (e) => {
     saveBounds(win);
     // "Close to tray": keep running in the tray, with playback paused.

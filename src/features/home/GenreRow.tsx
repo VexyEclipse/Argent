@@ -5,12 +5,15 @@ import { genrePath, mergeGenres, type MergedGenre } from "@/api/genres";
 import { getGenres, getItems } from "@/api/jellyfin";
 import { backdropImage } from "@/api/images";
 import type { BaseItem } from "@/api/types";
+import { useNearby } from "@/components/useNearby";
 import { Artwork } from "@/components/Artwork";
 import { Row } from "@/components/Row";
 
 function GenreTile({ genre }: { genre: MergedGenre<BaseItem> }) {
   // One representative backdrop per genre, picked at random and cached.
+  const { ref, near } = useNearby<HTMLDivElement>();
   const sample = useQuery({
+    enabled: near,
     queryKey: ["genre-sample", genre.Id],
     queryFn: () =>
       getItems({
@@ -26,7 +29,7 @@ function GenreTile({ genre }: { genre: MergedGenre<BaseItem> }) {
   });
   const image = sample.data ? backdropImage(sample.data, 640) : null;
   return (
-    <div className="card card--landscape genre-tile">
+    <div ref={ref} className="card card--landscape genre-tile">
       <Link to={genrePath(genre)} className="card__link">
         <div className="card__media">
           <Artwork image={image} alt="" />

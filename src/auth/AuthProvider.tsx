@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { prepareVault, warmVaultStorage } from "@/features/vault/storage";
 import { finishSaves } from "@/api/pending";
 import { ApiError, JellyfinClient } from "@/api/client";
 import { getMe, getPublicInfo, logout, setClient } from "@/api/jellyfin";
@@ -31,7 +32,7 @@ interface AuthState {
   account: Account | null;
   accounts: Account[];
   isAdmin: boolean;
-  completeSignIn: (serverUrl: string, serverName: string, result: AuthenticationResult) => void;
+  completeSignIn: (serverUrl: string, serverName: string, result: AuthenticationResult) => Promise<void>;
   switchAccount: (account: Account) => Promise<void>;
   signOut: (opts?: { forget?: boolean }) => Promise<void>;
   addAccount: () => void;
@@ -42,6 +43,8 @@ interface AuthState {
 
 const ACCOUNTS_KEY = "argent.accounts";
 const ACTIVE_KEY = "argent.activeAccount";
+// Overlap database startup with module evaluation and the first loading frame.
+try { if (localStorage.getItem(ACTIVE_KEY)) warmVaultStorage(); } catch { /* private browsing */ }
 
 function loadAccounts(): Account[] {
   try {
@@ -107,8 +110,9 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
     async (target: Account): Promise<boolean> => {
       const c = new JellyfinClient(target.serverUrl, target.accessToken, target.userId);
       setProblem(null);
+      const inventory = prepareVault(c);
       try {
-        const me = await getMe(c);
+        const [me] = await Promise.all([getMe(c), inventory]);
         setClient(c);
         queryClient.clear();
         setAccount(target);
@@ -128,6 +132,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
           setProblem({ kind: "expired", account: target });
         } else if ((!(error instanceof ApiError) || [408, 502, 503, 504].includes(error.status)) && hasOfflineContent?.(target)) {
           // Unreachable (no network, server down) with downloads to watch: offline mode.
+          await inventory;
           setClient(c);
           setAccount(target);
           setUser(rememberedUser(target));
@@ -179,7 +184,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
   }, [status, account]);
 
   const completeSignIn = useCallback(
-    (serverUrl: string, serverName: string, result: AuthenticationResult) => {
+    async (serverUrl: string, serverName: string, result: AuthenticationResult) => {
       const next: Account = {
         serverUrl,
         serverId: result.ServerId,
@@ -193,6 +198,7 @@ export function AuthProvider({ children, hasOfflineContent }: { children: ReactN
       persist([next, ...others]);
       setProblem(null);
       const c = new JellyfinClient(serverUrl, result.AccessToken, result.User.Id);
+      await prepareVault(c);
       setClient(c);
       queryClient.clear();
       setAccount(next);
