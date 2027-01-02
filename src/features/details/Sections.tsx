@@ -167,7 +167,7 @@ export function CollectionRow({ item }: { item: BaseItem }) {
   return (
     <Row title={box.Name} seeAllTo={`/details/${box.Id}`}>
       {titles.map((t) => (
-        <MediaCard key={t.Id} item={t} caption={t.Id === item.Id ? "This film" : undefined} />
+        <MediaCard key={t.Id} item={t} caption={t.Id === item.Id ? "This movie" : undefined} />
       ))}
     </Row>
   );

@@ -155,3 +155,27 @@
     grid-template-columns: 96px 1fr;
   }
 }
+
+.remote__buttons {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 52px));
+  justify-items: center;
+}
+.remote__buttons .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  height: auto;
+  aspect-ratio: 1;
+}
+.remote__buttons .btn:last-child {
+  grid-column: 3;
+  margin-top: 8px;
+  color: var(--danger);
+}
+@media (max-width: 360px) {
+  .remote__buttons {
+    gap: 4px;
+    margin-inline: -8px;
+  }
+}

@@ -79,7 +79,7 @@ const GENRE_WORDS: [RegExp, string[] | string[][], string][] = [
 ];
 
 const KIND_WORDS: [RegExp, Kind, string][] = [
-  [/\b(?:movies?|films?|flicks?)\b/, "Movie", "Films"],
+  [/\b(?:movies?|films?|flicks?)\b/, "Movie", "Movies"],
   [/\b(?:tv shows?|tv series|series|shows?|tv)\b/, "Series", "Series"],
   [/\banime\b/, "Anime", "Anime"],
 ];

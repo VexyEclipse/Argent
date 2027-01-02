@@ -121,7 +121,11 @@ export function PlaylistDetails({ item }: { item: BaseItem }) {
       ) : items.isError ? (
         <ErrorState error={items.error} title="Couldn't load this playlist" onRetry={() => items.refetch()} />
       ) : !data.length ? (
-        <EmptyState title="Nothing in it yet" body="Open the menu on any film, series or episode and pick Add to playlist. A series adds all its episodes." />
+        <EmptyState
+          title="This playlist is empty"
+          body="Open the menu on a movie, series or episode and choose Add to playlist. A series adds all its episodes."
+          action={mayEdit && <Link className="btn btn--secondary btn--md" to="/search">Find titles to add</Link>}
+        />
       ) : (
         <ol className={`playlist__list ${editing ? "is-editing" : ""}`} ref={listRef} data-nav-list>
           {order.map((key, i) => (

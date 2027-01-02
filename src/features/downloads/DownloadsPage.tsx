@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { ModalPortal } from "@/components/ModalPortal";
+import { useDialogFocus } from "@/components/useDialogFocus";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { episodeCode, formatRuntime } from "@/api/format";
 import { useAuth } from "@/auth/AuthProvider";
@@ -56,9 +58,32 @@ function status(r: DownloadRecord): string {
   }
 }
 
+function DeleteDownload({ record, close }: { record: DownloadRecord; close: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel);
+  return (
+    <ModalPortal>
+      <div className="modal-backdrop" data-nav-trap
+        onPointerDown={(e) => e.target === e.currentTarget && close()}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+        <div className="modal dl-dialog" ref={panel} tabIndex={-1} role="alertdialog" aria-modal="true"
+          aria-labelledby="delete-download" aria-describedby="download-info">
+          <h2 className="modal__title" id="delete-download">Delete download?</h2>
+          <p id="download-info">Remove {record.item.Name} ({formatBytes(record.bytes)}) from this device? You’ll need a connection to download it again.</p>
+          <footer className="dl-dialog__foot">
+            <Button variant="secondary" data-autofocus onClick={close}>Cancel</Button>
+            <Button variant="primary" icon="trash" onClick={() => { close(); void removeDownload(record.id); }}>Delete</Button>
+          </footer>
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}
+
 function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
   const navigate = useNavigate();
   const episode = r.item.Type === "Episode";
+  const [confirming, setConfirming] = useState(false);
   const [repairing, setRepairing] = useState(false);
   const [repairError, report] = useState("");
   const progress = r.item.RunTimeTicks ? (r.position / r.item.RunTimeTicks) * 100 : 0;
@@ -142,10 +167,11 @@ function Row({ r, offline }: { r: DownloadRecord; offline: boolean }) {
           variant="icon"
           size="sm"
           icon={r.state === "done" ? "trash" : "close"}
-          onClick={() => removeDownload(r.id)}
+          onClick={() => r.state === "done" ? setConfirming(true) : void removeDownload(r.id)}
           aria-label={r.state === "done" ? "Delete download" : "Cancel"}
           title={r.state === "done" ? "Delete" : "Cancel"}
         />
+        {confirming && <DeleteDownload record={r} close={() => setConfirming(false)} />}
       </div>
     </li>
   );
@@ -191,7 +217,7 @@ export default function DownloadsPage() {
       {!records.length && (
         <EmptyState
           title="Watch without a connection"
-          body="Press the download button on a film or episode, or Download season on a show, and it's saved to this device. Your progress syncs when you're back online."
+          body="Press the download button on a movie or episode, or Download season on a show, and it's saved to this device. Your progress syncs when you're back online."
           action={
             !offline && (
               <Link className="btn btn--secondary btn--md" to="/">
@@ -204,7 +230,7 @@ export default function DownloadsPage() {
 
       {movies.length > 0 && (
         <section className="downloads__group">
-          <h2 className="row__title">Films</h2>
+          <h2 className="row__title">Movies</h2>
           <ul className="dl-list">
             {movies.map((r) => (
               <Row key={r.id} r={r} offline={offline} />

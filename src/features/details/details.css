@@ -683,13 +683,11 @@ html[data-platform="mobile"] .hero {
 }
 html[data-platform="mobile"] .hero__backdrop {
   position: relative;
-  height: 56vw;
-  min-height: 220px;
+  height: min(max(56vw, 220px), max(42svh, 150px));
   z-index: 0;
 }
 html[data-platform="mobile"] .hero__shade {
-  height: 56vw;
-  min-height: 220px;
+  height: min(max(56vw, 220px), max(42svh, 150px));
   background: linear-gradient(0deg, var(--bg-0) 0%, transparent 60%), linear-gradient(180deg, rgb(9 9 10 / 0.6) 0%, transparent 30%);
   z-index: 0;
 }
@@ -721,59 +719,51 @@ html[data-platform="mobile"] .hero--bare .hero__shade {
   height: calc(var(--nav-h) + env(safe-area-inset-top) + 64px + var(--sp-4));
   min-height: 0;
 }
-/* Play across the width, then a grid of what you can mark it as, each with its name under
-   it: there's no tooltip to find out on a touch screen. */
-html[data-platform="mobile"] .hero__actions {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: var(--sp-3) 0;
+/* Size actions from the available width, independent of the title or synopsis. */
+html[data-platform="mobile"] .hero__content {
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html[data-platform="mobile"] .hero__actions {
+  width: 100%;
+  justify-content: center;
+  gap: var(--sp-3) 0;
+  --action-col: 25%;
 }
 html[data-platform="mobile"] .hero__actions .btn--lg {
   height: 46px;
-  padding: 0 18px;
+  padding: 0 12px;
 }
 html[data-platform="mobile"] .hero__actions .btn--primary {
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 46px;
 }
 html[data-platform="mobile"] .hero__actions .btn--secondary {
-  grid-column: span 5;
-  margin-right: var(--sp-2);
+  flex: 0 0 calc(50% - 4px);
 }
 html[data-platform="mobile"] .hero__actions .btn--secondary + .btn--secondary {
-  margin: 0;
+  margin-left: 8px;
 }
-/* Only one of them: it takes the line. */
-html[data-platform="mobile"] .hero__actions .btn--primary + .btn--secondary:not(:has(+ .btn--secondary)) {
-  grid-column: 1 / -1;
-  margin: 0;
+html[data-platform="mobile"] .hero__actions .btn--secondary:not(:has(+ .btn--secondary)):not(.btn--secondary + .btn--secondary) {
+  flex-basis: 100%;
+}
+/* Five and six actions balance into 3+2 or 3+3. Seven use 4+3. */
+html[data-platform="mobile"] .hero__actions:has(:nth-child(5 of .btn--icon)):not(:has(:nth-child(7 of .btn--icon))) {
+  --action-col: 33.333%;
+}
+@media (min-width: 560px) {
+  html[data-platform="mobile"] .hero__actions {
+    --wide-col: 14.28%;
+  }
 }
 html[data-platform="mobile"] .hero__actions .btn--icon.btn--lg {
   position: relative;
-  grid-column: span 2;
-  justify-self: center;
-  width: 46px;
+  flex: 0 0 46px;
   padding: 0;
-  margin-bottom: 26px;
-}
-/* Six of them: one line of six where the names fit, else two of three. Five and one looks
-   like a mistake. */
-html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-}
-html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon.btn--lg {
-  grid-column: span 4;
-}
-html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--secondary {
-  grid-column: span 6;
-}
-@media (min-width: 372px) {
-  html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon.btn--lg {
-    grid-column: span 2;
-  }
-  html[data-platform="mobile"] .hero__actions:has(.btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon ~ .btn--icon) .btn--icon::after {
-    font-size: 11px;
-  }
+  margin: 0 calc((var(--wide-col, var(--action-col)) - 46px) / 2) 26px;
 }
 html[data-platform="mobile"] .hero__actions .btn--icon::after {
   content: attr(data-label);

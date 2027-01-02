@@ -1,3 +1,5 @@
+import { EmptyState } from "@/components/States";
+import { useActiveStrip } from "@/components/useActiveStrip";
 import { useState, useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -21,7 +23,7 @@ const tabs = [
   ["", "Franchises"],
   ["discover", "Discover"],
   ["calendar", "Calendar"],
-  ["queue", "Play Next"],
+  ["queue", "Queue"],
   ["health", "Library health"],
   ["history", "Viewing history"],
   ["feedback", "Feedback"],
@@ -36,6 +38,7 @@ const useId = () => useAuth().user!.Id;
 
 export default function Hub() {
   const { tab = "" } = useParams();
+  const tabsRef = useActiveStrip<HTMLElement>(tab);
   const id = useId();
   const prefs = options.use();
   const index = useLibraryIndex(!["history", "health", "queue"].includes(tab));
@@ -54,7 +57,7 @@ export default function Hub() {
           Spoiler protection · {prefs.spoilers ? "On" : "Off"}
         </button>
       </div>
-      <nav className="studio-actions hub-tabs" aria-label="Library tools" data-nav-row>
+      <nav ref={tabsRef} className="studio-actions hub-tabs active-strip" aria-label="Library tools" data-nav-row>
         {tabs.map(([path, label]) => (
           <Link
             aria-current={tab === path ? "page" : undefined}
@@ -203,7 +206,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
           <div className="eyebrow">{lead ? "Your watch order" : grouped.length ? "In your library" : "Build a watch order"}</div>
           <h2>{name || "Start a franchise"}</h2>
           <p>
-            {lead ? lead[1].parts.length + " entries in your watch order" : "Bring seasons, films and specials together in the order you want to watch them."}
+            {lead ? lead[1].parts.length + " entries in your watch order" : "Bring seasons, movies and specials together in the order you want to watch them."}
           </p>
           {hero && (
             <button className="chip is-active" onClick={() => open(hero)}>
@@ -215,10 +218,10 @@ function Franchises({ index }: { index: IndexEntry[] }) {
           <h2>Saved franchises</h2>
           <LocalSearch index={index} label="Find a starting title" onChoose={(i) => open(i.id)} />
           <button className="chip" aria-pressed={onlyMissing} onClick={() => filter(!onlyMissing)}>
-            {onlyMissing ? "Show all" : "Missing films"}
+            {onlyMissing ? "Show all" : "Missing movies"}
           </button>
         </div>
-        {!saved.length && <p>{onlyMissing ? "No saved franchises with missing films." : "Choose a title to start your first watch order."}</p>}
+        {!saved.length && <p>{onlyMissing ? "No saved franchises with missing movies." : "Choose a title to start your first watch order."}</p>}
         <div className="family-grid">
           {saved.map(([k, f]) => {
             const count = f.parts.filter((p) => (p.entry ? lookup(p.entry).id : p.id && index.some((i) => i.id === p.id))).length;
@@ -243,13 +246,13 @@ function Franchises({ index }: { index: IndexEntry[] }) {
               {grouped.slice(0, shown).map((g) => {
                 const first = g.items[0];
                 const series = g.items.filter((i) => i.type === "Series").length;
-                const films = g.items.length - series;
+                const movies = g.items.length - series;
                 return (
                   <button key={first.id} className="family-card" onClick={() => open(first.id)}>
                     <Art id={first.id} name={g.name} wide />
                     <span>
                       <strong>{g.name}</strong>
-                      <small>{[series ? series + " series" : null, films ? counted(films, "film") : null].filter(Boolean).join(" · ")}</small>
+                      <small>{[series ? series + " series" : null, movies ? counted(movies, "movie") : null].filter(Boolean).join(" · ")}</small>
                     </span>
                   </button>
                 );
@@ -345,6 +348,10 @@ function Franchises({ index }: { index: IndexEntry[] }) {
     return local.length ? local.every((e) => e.UserData?.Played) : !!p.id && !!(library.get(p.id)?.UserData?.Played ?? entries.get(p.id)?.played);
   };
   const resume = visible.find((p) => !p.optional && !seasonPlayed(p));
+  const started = visible.some(seasonPlayed) || !!(resume?.id && (
+    library.get(resume.id)?.UserData?.PlaybackPositionTicks ||
+    seasonEpisodes(resume).some((e) => e.UserData?.Played || e.UserData?.PlaybackPositionTicks)
+  ));
   const target = resume?.season !== undefined ? seasonEpisodes(resume).find((e) => !e.UserData?.Played)?.Id : resume?.id;
   const included = new Set(available.map((p) => p.id).filter((v): v is string => !!v));
   return (
@@ -360,13 +367,13 @@ function Franchises({ index }: { index: IndexEntry[] }) {
       </div>
       <Spotlight id={selected} name={active.name}>
         <div className="eyebrow">
-          {visible.filter((p) => p.id && index.some((i) => i.id === p.id)).length} of {visible.length} matched · {visible.filter(seasonPlayed).length} watched
+          Watch order · {visible.filter((p) => p.id && index.some((i) => i.id === p.id)).length} of {visible.length} matched · {visible.filter(seasonPlayed).length} watched
         </div>
         <h2>{resume ? "Next · " + resume.title : "Caught up"}</h2>
         <div className="studio-actions">
           {target && (
             <Link className="chip is-active" to={"/play/" + target}>
-              Resume
+              {started ? "Resume" : "Start watching"}
             </Link>
           )}
           <select className="select select--compact" value={mode} aria-label="Watch order" onChange={(e) => sort(e.target.value)}>
@@ -457,7 +464,7 @@ function Franchises({ index }: { index: IndexEntry[] }) {
       <LocalSearch index={index} onChoose={(i) => add([localPart(i)])} label="Add a library title" />
       <details className="anime-lookup" open={!!selectedItem?.anime}>
         <summary tabIndex={0}>Find related anime</summary>
-        <p>Search AniList for films, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
+        <p>Search AniList for movies, OVAs, sequels and spin-offs. Only the search text or selected catalogue ID is sent.</p>
         <form
           className="studio-actions"
           onSubmit={(e) => {
@@ -543,13 +550,11 @@ function Queue() {
   return (
     <>
       {!q.ids.length ? (
-        <div className="quiet-state">
-          <strong>Your queue is empty</strong>
-          <p>Choose Play Next on a title to add it to this profile’s queue.</p>
-          <Link className="chip" to="/search">
-            Find a title
-          </Link>
-        </div>
+        <EmptyState
+          title="Your queue is empty"
+          body="Choose Add to queue on a movie or episode to save it here."
+          action={<Link className="btn btn--secondary btn--md" to="/search">Find a title</Link>}
+        />
       ) : (
         <>
           <p>Played items leave this profile’s queue as it advances.</p>

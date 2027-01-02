@@ -16,7 +16,7 @@ const sourceName = (entry: TrendEntry) => (entry.key.startsWith("anilist") ? "An
 function metaLine(entry: TrendEntry): string[] {
   const out: string[] = [];
   if (entry.year) out.push(String(entry.year));
-  out.push(entry.kind === "anime" ? (entry.format === "movie" ? "Anime film" : "Anime") : entry.kind === "movies" ? "Film" : "Series");
+  out.push(entry.kind === "anime" ? (entry.format === "movie" ? "Anime movie" : "Anime") : entry.kind === "movies" ? "Movie" : "Series");
   if (entry.episodes && entry.format === "series") out.push(`${entry.episodes} episodes`);
   if (entry.studio) out.push(entry.studio);
   return out;

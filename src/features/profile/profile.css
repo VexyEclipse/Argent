@@ -4,7 +4,15 @@
   gap: var(--sp-5);
   margin-bottom: var(--sp-10);
 }
+.profile__header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile__status:empty {
+  display: none;
+}
 .profile__avatar {
+  flex: none;
   width: 84px;
   height: 84px;
   font-size: 2rem;
@@ -738,4 +746,18 @@ html[data-platform="mobile"] .setting:has(.profile__inline-actions) {
 }
 .setting__hint--warn {
   color: var(--danger);
+}
+
+@media (max-width: 399px) {
+  #settings-display .tabs[aria-label="Interface"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    border-radius: var(--radius);
+  }
+  #settings-display .tabs button {
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 6px;
+  }
 }

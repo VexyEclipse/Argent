@@ -66,8 +66,10 @@ const assert = require("node:assert/strict");
     const wrap = (Items) => ({ Items, TotalRecordCount: Items.length, StartIndex: 0 });
     const account = { serverUrl: origin + "/mock", userId: "audit", serverId: "demo", serverName: "Demo", userName: "Demo", accessToken: "fixture" };
     const all = [...shows, ...eps, season];
+    const ui = process.argv.includes("--ui") ? require("./verify-ui.cjs") : null;
+    if (ui) ui.prepare({ all, shows, eps });
     let count = 0;
-    for (const [platform, width, height, mode = "routes"] of [
+    for (const [platform, width, height, mode = "routes"] of ui ? ui.sizes : [
       ["desktop", 1366, 768],
       ["mobile", 390, 844],
       ["mobile", 320, 760],
@@ -238,6 +240,12 @@ const assert = require("node:assert/strict");
       });
 
       page.setDefaultTimeout(7500);
+      if (ui) {
+        const passed = await ui.check({ page, width, height, platform, origin, errors, mode });
+        await context.close();
+        if (passed) count++;
+        continue;
+      }
       const routes = [
         "/",
         "/anime",
@@ -368,7 +376,7 @@ const assert = require("node:assert/strict");
           await check("Spoiler protection · On");
           await go("/details/a0");
           await check("Unwatched episode");
-          await btn("+ Play Next").click();
+          await btn("Add to queue").click();
           await go("/hub/queue");
           await check("Play queue");
           await go("/hub/discover");
@@ -395,14 +403,14 @@ const assert = require("node:assert/strict");
           await check("You’ve reached the end");
           assert.equal(await page.locator(".discovery .poster-link").getByText("First World", { exact: true }).count(), 1);
           console.log("Owned title filtered, aligned buttons and pagination verified");
-          await btn("+ To Be Added").first().click();
+          await btn("Save suggestion").first().click();
           await go("/hub/discover");
-          await btn("To Be Added · 1").click();
+          await btn("Saved suggestions · 1").click();
           await check("First World");
           await page.locator(".more-actions > summary").first().click();
           await btn("+ Calendar").first().click();
-          await btn("Remove from list").first().click();
-          await check("Your list is empty");
+          await btn("Remove suggestion").first().click();
+          await check("No saved suggestions");
           await go("/hub/calendar");
           await check("First World");
           await btn("Show date").first().click();
@@ -425,7 +433,7 @@ const assert = require("node:assert/strict");
       }
       await context.close();
     }
-    console.log(count + " route and outage checks passed");
+    console.log(count + (ui ? " UI configurations passed" : " route and outage checks passed"));
   } finally {
     await browser.close();
   }

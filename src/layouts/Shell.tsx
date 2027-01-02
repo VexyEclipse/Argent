@@ -8,6 +8,10 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon, type IconName } from "@/components/Icon";
 import { JellyfinLogo, JellyfinMark } from "@/components/JellyfinLogo";
 import { Lingers } from "@/components/Lingers";
+import { useDialogFocus } from "@/components/useDialogFocus";
+import { ModalPortal } from "@/components/ModalPortal";
+import { usePending, retrySaves } from "@/api/pending";
+import { useDownloads, syncOfflineProgress } from "@/features/downloads/store";
 import { ToastHost } from "@/components/Toast";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { downloadsSupported } from "@/features/downloads/store";
@@ -30,7 +34,6 @@ type NavItem = {
   label: string;
   icon: IconName;
   end?: boolean;
-  /** Left out of the mobile tab bar (it's in the account menu there). */ tabbar?: false;
 };
 
 /** Main sections. Anime appears only when the user has an anime library. */
@@ -42,7 +45,8 @@ function useNav(): NavItem[] {
     { to: "/series", label: "Series", icon: "tv" },
     ...(anime.length ? [{ to: "/anime", label: "Anime", icon: "sparkle" as IconName }] : []),
     { to: "/collections", label: "Collections", icon: "stack" },
-    { to: "/watchlist", label: "Watchlist", icon: "bookmark", tabbar: false },
+    { to: "/watchlist", label: "Watchlist", icon: "bookmark" },
+    { to: "/hub", label: "Library hub", icon: "compass" },
   ];
 }
 
@@ -66,12 +70,16 @@ function Avatar({ size = 32 }: { size?: number }) {
   );
 }
 
-import { usePending, retrySaves } from "@/api/pending";
-import { useDownloads, syncOfflineProgress } from "@/features/downloads/store";
 function ProfileMenu() {
   const { user, isAdmin, signOut, addAccount, accounts, switchAccount, account } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const edge = useRef<"first" | "last">("first");
+  useLayoutEffect(() => {
+    if (!open) return;
+    const items = ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    items?.[edge.current === "last" ? items.length - 1 : 0]?.focus({ preventScroll: true });
+  }, [open]);
   const others = useOtherLibraries();
   const location = useLocation();
   const platform = usePlatform();
@@ -101,10 +109,26 @@ function ProfileMenu() {
   const otherAccounts = accounts.filter((a) => a.userId !== account?.userId || a.serverId !== account?.serverId);
 
   return (
-    <div className="menu" ref={ref}>
+    <div className="menu" ref={ref}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+        e.preventDefault();
+        if (!open) {
+          edge.current = e.key === "ArrowUp" || e.key === "End" ? "last" : "first";
+          setOpen(true);
+          return;
+        }
+        const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : i + (e.key === "ArrowUp" ? -1 : 1);
+        items[(next + items.length) % items.length]?.focus();
+      }}>
       <button
         className="nav__avatar"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => { edge.current = "first"; setOpen((o) => !o); }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={vaultNews ? "Account (news in your Vault)" : "Account"}
@@ -149,13 +173,10 @@ function ProfileMenu() {
               </div>
             )}
             {dirty.some((r) => r.conflict) && (
-              <Link className="menu__item" to="/downloads">
+              <Link className="menu__item" role="menuitem" to="/downloads">
                 Choose resume positions
               </Link>
             )}
-            <Link className="menu__item" to="/hub" role="menuitem">
-              <Icon name="film" size={18} /> Library hub
-            </Link>
             <Link className="menu__item" to="/profile" role="menuitem">
               <Icon name="gear" size={18} /> Profile & settings
             </Link>
@@ -248,6 +269,7 @@ function DesktopNav() {
       <nav className="nav__links" aria-label="Main">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className="nav__link">
+            {n.to === "/hub" && <Icon name="compass" size={16} />}
             {n.label}
           </NavLink>
         ))}
@@ -263,14 +285,59 @@ function DesktopNav() {
   );
 }
 
+function MobileLinks({ title, links, close }: { title: string; links: NavItem[]; close: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel);
+  return (
+    <ModalPortal>
+      <div className="modal-backdrop mobile-links" data-nav-trap
+        onPointerDown={(e) => e.target === e.currentTarget && close()}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={panel} tabIndex={-1}>
+          <div className="modal__header">
+            <h2 className="modal__title">{title}</h2>
+            <button type="button" className="btn btn--icon btn--md" aria-label="Close" onClick={close}><Icon name="close" /></button>
+          </div>
+          {links.map((link) => (
+            <NavLink key={link.to} className="menu__item" to={link.to} onClick={close}>
+              <Icon name={link.icon} size={20} /> {link.label}
+            </NavLink>
+          ))}
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}
+
 function MobileNav() {
-  const nav = useNav().filter((n) => n.tabbar !== false);
+  const nav = useNav();
+  const [sheet, setSheet] = useState<"Browse" | "More" | null>(null);
+  const browse = nav.filter((item) => !["/", "/hub", "/watchlist"].includes(item.to));
+  const others = useOtherLibraries();
+  const { isAdmin } = useAuth();
+  const more: NavItem[] = [
+    { to: "/watchlist", label: "Watchlist", icon: "bookmark" },
+    { to: "/playlists", label: "Playlists", icon: "list" },
+    ...(downloadsSupported() ? [{ to: "/downloads", label: "Downloads", icon: "download" as const }] : []),
+    { to: VAULT_PATH, label: "Vault", icon: "vault" },
+    { to: "/together", label: "Devices & Watch Together", icon: "cast" },
+    { to: "/profile", label: "Profile & settings", icon: "gear" },
+    ...(isAdmin ? [{ to: "/attention", label: "Needs attention", icon: "wrench" as const }] : []),
+  ];
+  for (const v of others) browse.push({ to: "/library/" + v.Id, label: v.Name, icon: "grid" });
   const solid = useScrolled();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // Anywhere the tab bar doesn't lead: a way back, which an app on the home screen has no
   // button for otherwise.
-  const deeper = pathname !== "/" && pathname !== "/search" && !nav.some((n) => n.to === pathname);
+  useEffect(() => setSheet(null), [pathname]);
+  const deeper = !["/", "/search", "/hub"].includes(pathname);
+  const sheetButton = (title: "Browse" | "More", icon: IconName, links: NavItem[]) => (
+    <button className={"tabbar__item" + (links.some((l) => pathname === l.to) ? " active" : "")}
+      onClick={() => setSheet(title)} aria-haspopup="dialog" aria-expanded={sheet === title}>
+      <Icon name={icon} size={22} /><span>{title}</span>
+    </button>
+  );
   const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/", { replace: true }));
   return (
     <>
@@ -291,13 +358,13 @@ function MobileNav() {
         </div>
       </header>
       <nav className="tabbar" aria-label="Main">
-        {[...nav.slice(0, -1), { to: "/search", label: "Search", icon: "search" as IconName }, nav[nav.length - 1]].map((n) => (
-          <NavLink key={n.to} to={n.to} end={"end" in n ? n.end : undefined} className="tabbar__item">
-            <Icon name={n.icon} size={22} />
-            <span>{n.label}</span>
-          </NavLink>
-        ))}
+        <NavLink to="/" end className="tabbar__item"><Icon name="home" size={22} /><span>Home</span></NavLink>
+        {sheetButton("Browse", "grid", browse)}
+        <NavLink to="/search" className="tabbar__item"><Icon name="search" size={22} /><span>Search</span></NavLink>
+        <NavLink to="/hub" aria-label="Library hub" className="tabbar__item"><Icon name="compass" size={22} /><span>Hub</span></NavLink>
+        {sheetButton("More", "more", more)}
       </nav>
+      {sheet && <MobileLinks title={sheet} links={sheet === "Browse" ? browse : more} close={() => setSheet(null)} />}
     </>
   );
 }

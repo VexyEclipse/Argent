@@ -73,7 +73,7 @@ function SelectionBar({ items }: { items: BaseItem[] }) {
           icon="lock"
           disabled={!items.some(canRestrict) || busy}
           onClick={() => openDialog("visibility", items.filter(canRestrict))}
-          title="Choose who can see these films and shows"
+          title="Choose who can see these movies and shows"
         >
           Visibility
         </Button>

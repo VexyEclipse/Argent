@@ -137,7 +137,7 @@ function SkippingSection() {
       />
       <Toggle
         label="Skip credits"
-        hint="Goes straight to the next episode when the credits start. A film's credits always play, in case of a final scene."
+        hint="Goes straight to the next episode when the credits start. A movie's credits always play, in case of a final scene."
         checked={skip.credits}
         onChange={(v) => change({ credits: v })}
       />
@@ -741,7 +741,7 @@ export default function ProfilePage() {
 
               <RequestSettings />
 
-              <SettingsSection id="vault" icon="vault" title="Vault" desc="Every show and film you've had in your library, kept even when a title disappears.">
+              <SettingsSection id="vault" icon="vault" title="Vault" desc="Every show and movie you've had in your library, kept even when a title disappears.">
                 <div className="setting">
                   <div className="setting__text">
                     <span className="setting__label">Your Vault</span>
@@ -793,9 +793,11 @@ export default function ProfilePage() {
 
       <footer className="profile__about">
         <JellyfinMark size={22} />
-        <span>
-          Argent {APP_VERSION} · {__BUILD_ID__} · {server.data?.ServerName ?? account?.serverName} · Server {server.data?.Version ?? ""}
-        </span>
+        <details>
+          <summary>Argent {APP_VERSION} · {server.data?.ServerName ?? account?.serverName}</summary>
+          <p>Build {__BUILD_ID__}</p>
+          {server.data?.Version && <p>Server {server.data.Version}</p>}
+        </details>
       </footer>
     </div>
   );

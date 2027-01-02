@@ -49,19 +49,19 @@ export function TrendingSettings() {
         : check === "unreachable"
           ? "Saved. TMDB couldn't be reached to check it, so it'll be tried when the list loads."
           : check === "ok"
-            ? "Key works. Films and series are on."
+            ? "Key works. Movies and series are on."
             : source === "you"
               ? "Your key is saved to your account, so your other devices use it too."
               : source === "host"
                 ? "Your server's host has set a key for everyone. Add your own to use it instead."
-                : "A free key from themoviedb.org (Settings → API) adds trending films and series.";
+                : "A free key from themoviedb.org (Settings → API) adds trending movies and series.";
 
   return (
     <SettingsSection
       id="top-10"
       icon="trending"
       title="Top 10"
-      desc="Saved to your account. Anime comes from AniList and needs no key; films and series come from TMDB. Only the lists are fetched: matching them to your library happens on this device, and nothing about your library or account is sent."
+      desc="Saved to your account. Anime comes from AniList and needs no key; movies and series come from TMDB. Only the lists are fetched: matching them to your library happens on this device, and nothing about your library or account is sent."
     >
       <Toggle label="Show Top 10 on the home page" checked={prefs.home} onChange={(v) => set("home", v)} />
       <Toggle label="Anime" hint="Trending on AniList this week" checked={prefs.anime} onChange={(v) => set("anime", v)} />

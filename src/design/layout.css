@@ -29,9 +29,16 @@
 }
 .nav__links {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: var(--sp-2);
 }
 .nav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
   position: relative;
   padding: 8px 14px;
   border-radius: var(--radius-pill);
@@ -77,7 +84,7 @@
   border-radius: 50%;
 }
 /* A tablet held upright: the same bar, closer together, so everything stays on it. */
-@media (max-width: 940px) {
+@media (max-width: 1100px) {
   .nav {
     gap: var(--sp-4);
   }
@@ -85,7 +92,7 @@
     gap: 0;
   }
   .nav__link {
-    padding: 8px 11px;
+    padding: 8px clamp(6px, 1vw, 11px);
   }
   .nav__end {
     gap: var(--sp-2);
@@ -158,6 +165,10 @@
   backdrop-filter: blur(18px);
   animation: fade-in var(--dur) var(--ease-out);
   z-index: var(--z-overlay);
+}
+.mnav .menu__panel {
+  max-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top) - var(--tabbar-h) - 12px);
+  overscroll-behavior: contain;
 }
 .menu__header {
   display: flex;
@@ -265,8 +276,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  /* 10px, the size phones use for tab labels: the one place type goes under --fs-micro. */
-  font-size: 0.625rem;
+  font-size: var(--fs-micro);
   font-weight: 500;
   color: var(--text-3);
   -webkit-tap-highlight-color: transparent;
@@ -291,7 +301,9 @@
   gap: 4px;
   background: linear-gradient(90deg, rgb(9 9 10 / 0.96) 60%, rgb(9 9 10 / 0));
   transition: width var(--dur) var(--ease-out);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .rail:focus-within {
   width: 280px;
@@ -305,6 +317,7 @@
   margin-bottom: 24px;
 }
 .rail__item {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 22px;
@@ -361,7 +374,8 @@ html[data-platform="tv"] .btn:focus-visible {
 }
 html[data-platform="tv"] .chip:focus-visible {
   border-color: var(--silver-50);
-  color: var(--text-1);
+  outline: 2px solid var(--silver-50);
+  outline-offset: 3px;
 }
 
 /* ---------- Desktop app (Electron) ---------- */
@@ -413,4 +427,23 @@ html[data-shell="desktop-app"] .pinfo {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+}
+
+.mobile-links.modal-backdrop {
+  align-items: end;
+}
+.mobile-links .modal {
+  max-height: 100%;
+  padding: 16px;
+}
+.mobile-links .menu__item {
+  min-height: 46px;
+}
+.mobile-links .menu__item.active {
+  background: var(--bg-3);
+  color: var(--text-1);
+}
+.nav__link:focus-visible {
+  outline: 2px solid var(--silver-300);
+  outline-offset: -2px;
 }

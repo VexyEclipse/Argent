@@ -96,6 +96,11 @@ export function Seekbar({ item, mediaSourceId, current, duration, buffered, onSe
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
+      onPointerCancel={() => {
+        setDragging(null);
+        setHover(null);
+        onScrub?.(false);
+      }}
       onPointerLeave={() => setHover(null)}
       role="slider"
       tabIndex={0}
@@ -115,7 +120,7 @@ export function Seekbar({ item, mediaSourceId, current, duration, buffered, onSe
       </div>
       <div className="seek__knob" style={{ left: pct(shown) }} />
       {preview !== null && (
-        <div className="seek__preview" style={{ left: pct(preview) }}>
+        <div className="seek__preview" style={{ left: `clamp(0px, calc(${pct(preview)} - 120px), max(0px, 100% - 240px))` }}>
           {thumb && <div className="seek__thumb" style={thumb} />}
           {chapterAt(preview) && <span className="seek__chapter-name">{chapterAt(preview)}</span>}
           <span>{formatClock(preview)}</span>

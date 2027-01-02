@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/States";
 import { Art, Meter, Spotlight, useArtItems } from "./Presentation";
 import { counted } from "./franchises";
 import { dayKey } from "./dates";
@@ -55,6 +56,24 @@ export function History() {
       warn(false);
     } else warn(true);
   }
+  const exportButton = (
+    <button
+      className="chip"
+      onClick={() => download(JSON.stringify({ sessions: filtered, ratings: readRatings(id).ratings }, null, 2), "argent-viewing.json", "application/json")}
+    >
+      Export sessions & ratings
+    </button>
+  );
+  if (!rows.length) return (
+    <EmptyState
+      title="Nothing watched yet"
+      body="After you watch a title, your viewing time and recent sessions on this device will appear here."
+      action={<>
+        <Link to="/" className="btn btn--secondary btn--md">Browse Home</Link>
+        {exportButton}
+      </>}
+    />
+  );
   const last = filtered[0];
   const totals = new Map<string, number>();
   for (const session of filtered) {
@@ -78,7 +97,8 @@ export function History() {
         <p>
           {filtered.length} sessions · {totals.size} days watched
         </p>
-        <div className="watch-bars">
+        <small>{daily ? "Watch time · Last 28 days" : "Monthly watch time · " + year}</small>
+        {values.some(Boolean) ? <div className="watch-bars">
           {days.map((d, i) => {
             const label =
               (daily ? d.toLocaleDateString() : d.toLocaleDateString(undefined, { month: "long", year: "numeric" })) +
@@ -87,8 +107,8 @@ export function History() {
               " min";
             return <span key={dayKey(d)} role="img" aria-label={label} title={label} style={{ height: Math.max(4, (100 * values[i]) / peak) + "%" }} />;
           })}
-        </div>
-        <small>{daily ? days[0].toLocaleDateString() + " – " + end.toLocaleDateString() : "Monthly watch time · January – December " + year}</small>
+        </div> : <p>No watch time in this period.</p>}
+        {daily && <small>{days[0].toLocaleDateString()} – {end.toLocaleDateString()}</small>}
       </Spotlight>
       <div className="studio-actions">
         <select
@@ -105,16 +125,11 @@ export function History() {
             <option key={y}>{y}</option>
           ))}
         </select>
-        <button
-          className="chip"
-          onClick={() => download(JSON.stringify({ sessions: filtered, ratings: readRatings(id).ratings }, null, 2), "argent-viewing.json", "application/json")}
-        >
-          Export sessions & ratings
-        </button>
+        {exportButton}
       </div>
       <div className="hub-grid insights">
         <div className="hub-box">
-          <strong>Favorite genres</strong>
+          <strong>Favourite genres</strong>
           {top("genres")}
         </div>
         <div className="hub-box">
@@ -125,14 +140,7 @@ export function History() {
       {error && <p role="alert">Storage full. Your change could not be saved.</p>}
       <h2>Recent sessions</h2>
       <small>The latest 2,000 sessions on this device. Choose a duration to correct it.</small>
-      {!filtered.length && (
-        <div className="quiet-state">
-          <strong>Nothing watched yet</strong>
-          <Link to="/" className="chip">
-            Browse Home
-          </Link>
-        </div>
-      )}
+      {!filtered.length && <EmptyState title="No sessions this year" action={<button className="chip" onClick={() => choose("All")}>Show all years</button>} />}
       {filtered.slice(0, limit).map((s, i) => (
         <section key={s.at}>
           {(!i || dayKey(new Date(s.at)) !== dayKey(new Date(filtered[i - 1].at))) && (
@@ -249,13 +257,11 @@ export function Feedback({ index }: { index: IndexEntry[] }) {
         ))}
       </div>
       {!keys.length && (
-        <div className="quiet-state">
-          <strong>Fine-tune your recommendations</strong>
-          <p>Rate a suggestion in Discover or dismiss a pick on Home. You can undo either choice here.</p>
-          <Link className="chip" to="/hub/discover">
-            Explore Discover
-          </Link>
-        </div>
+        <EmptyState
+          title="Fine-tune your recommendations"
+          body="Rate a suggestion in Discover or dismiss a pick on Home. You can undo either choice here."
+          action={<Link className="btn btn--secondary btn--md" to="/hub/discover">Explore Discover</Link>}
+        />
       )}
       <div className="feedback-cards">
         {keys
@@ -377,17 +383,18 @@ export function Health() {
   const unavailable = rows.filter((v) => v.missing);
   const gaps = rows.filter((v) => statusOf(v) === "incomplete");
   const present = rows.length - unavailable.length;
-  const percent = rows.length ? Math.round((present * 100) / rows.length) : 0;
+  const hasInventory = !!checkedAt && rows.length > 0;
+  const percent = hasInventory ? Math.round((present * 100) / rows.length) : 0;
   const reimports = rows.filter((v) => !v.missing && v.previousIds?.length);
   return (
     <>
       <section className="health-overview">
         <div className="health-ring" style={{ background: "conic-gradient(var(--silver-100) " + percent + "%, var(--bg-4) 0)" }}>
-          <strong>{rows.length ? percent + "%" : "—"}</strong>
+          <strong>{hasInventory ? percent + "%" : "—"}</strong>
         </div>
         <div>
           <div className="eyebrow">Library availability</div>
-          <h2>{rows.length ? present.toLocaleString() + " of " + rows.length.toLocaleString() + " titles available" : "Check your collection"}</h2>
+          <h2>{hasInventory ? present.toLocaleString() + " of " + rows.length.toLocaleString() + " titles available" : "Check your collection"}</h2>
           <small>{checkedAt ? "Last checked " + new Date(checkedAt).toLocaleString() : "Run a scan to check availability and episode gaps."}</small>
           <div className="studio-actions">
             <button className="chip" disabled={status.checking} onClick={() => void checkVault(id, isAdmin)}>
@@ -412,7 +419,7 @@ export function Health() {
           [reimports.length, "Reimported"],
         ].map(([value, label]) => (
           <div key={label}>
-            <strong>{value}</strong>
+            <strong>{checkedAt ? value : "—"}</strong>
             <small>{label}</small>
           </div>
         ))}

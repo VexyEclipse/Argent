@@ -278,13 +278,14 @@ export function HomePage() {
   const once = (items: BaseItem[] | undefined) => eachFilmOnce(items ?? [], films);
 
   const started = resume.data ?? [];
+  const singleResume = started.length + nextUpItems.length === 1;
   const waiting = resume.isPending || (!started.length && nextUp.isPending);
 
   // Every row. The ones with nothing to show drop out.
   const rowFor: Record<HomeRowId, ReactNode> = {
     // What you left part-way, then the next episode of everything else you're watching.
     continue: (waiting || started.length + nextUpItems.length > 0) && (
-      <Row key="continue" title="Continue Watching" variant="landscape" loading={waiting}>
+      <Row key="continue" className={singleResume ? "row--solo" : ""} title="Continue Watching" variant="landscape" loading={waiting}>
         {[
           ...started.map((item) => (
             <MediaCard
@@ -293,6 +294,7 @@ export function HomePage() {
               variant="landscape"
               caption={timeLeft(item)}
               playOnClick
+              showOverview={singleResume}
               noPreview
               onDismiss={removeFromResume}
               dismissLabel="Remove from Continue Watching"
@@ -305,6 +307,7 @@ export function HomePage() {
               variant="landscape"
               caption={joinDots(["Next episode", formatRuntime(item.RunTimeTicks)])}
               playOnClick
+              showOverview={singleResume}
               noPreview
               onDismiss={removeFromNextUp}
               dismissLabel="Remove from Continue Watching"

@@ -6,7 +6,8 @@
   display: grid;
   place-items: center;
   padding: var(--sp-6);
-  overflow: auto;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: rgb(9 9 10 / 0.55);
   backdrop-filter: blur(24px) saturate(1.1);
   animation: fade-in var(--dur-slow) var(--ease-out);
@@ -29,6 +30,10 @@
 .rate__panel {
   position: relative;
   width: min(640px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 90px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -40,6 +45,9 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-3);
   backdrop-filter: blur(18px);
+}
+.rate__panel > * {
+  flex-shrink: 0;
 }
 .rate__head {
   display: flex;
@@ -144,6 +152,12 @@
   color: var(--text-3);
 }
 .rate__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-8));
+  background: var(--bg-1);
+  padding-block: 10px;
+  box-shadow: 0 -12px 14px var(--bg-1);
+  z-index: 1;
   width: 100%;
   display: flex;
   flex-wrap: wrap;
@@ -166,8 +180,11 @@
 }
 
 html[data-platform="mobile"] .rate {
-  padding: var(--sp-3);
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
   align-items: end;
+}
+html[data-platform="mobile"] .rate__actions {
+  bottom: -16px;
 }
 html[data-platform="mobile"] .rate__panel {
   padding: var(--sp-6) var(--sp-4) var(--sp-4);
@@ -212,4 +229,21 @@ html[data-platform="tv"] .rate__panel {
 .rate__spoiler .switch:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+@media (max-width: 520px) {
+  .rate__stars {
+    display: grid;
+    grid-template-columns: repeat(5, 44px);
+    gap: 4px;
+  }
+  .rate__star {
+    min-height: 44px;
+  }
+  .rate__panel {
+    scroll-padding-bottom: 126px;
+  }
+  .rate__remove {
+    flex-basis: 100%;
+  }
 }

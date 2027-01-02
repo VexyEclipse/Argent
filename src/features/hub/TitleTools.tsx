@@ -16,8 +16,11 @@ export function TitleTools({ item }: { item: BaseItem }) {
           Franchise
         </Link>
         <button className="chip" aria-pressed={!!q.list[item.Id]} onClick={() => (q.list[item.Id] ? q.remove(item.Id) : q.add(item))}>
-          {q.list[item.Id] ? "Remove from queue" : "+ Play Next"}
+          {q.list[item.Id] ? "Remove from queue" : "Add to queue"}
         </button>
+        {q.ids.length > 0 && q.ids[0] !== item.Id && (
+          <button className="chip" onClick={() => q.add(item, true)}>Play next</button>
+        )}
         {q.ids.length > 0 && (
           <Link className="chip" to="/hub/queue">
             Queue · {q.ids.length}

@@ -1007,7 +1007,8 @@ html[data-platform="tv"] .row__header {
   backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  padding: var(--sp-6);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: max(12px, env(safe-area-inset-top)) clamp(12px, 3vw, 24px) max(12px, env(safe-area-inset-bottom));
   /* The scrim only fades; the panel on it does the rising. */
   animation: appear var(--dur) var(--ease-out);
 }
@@ -1101,4 +1102,42 @@ html[data-platform="tv"] .row__header {
   font-weight: 600;
   color: inherit;
   opacity: 0.8;
+}
+
+.active-strip {
+  --left-fade: #000;
+  --right-fade: #000;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--left-fade), #000 16px, #000 calc(100% - 16px), var(--right-fade));
+}
+.active-strip[data-before] { --left-fade: transparent; }
+.active-strip[data-after] { --right-fade: transparent; }
+.active-strip > * { flex: none; }
+.active-strip > :focus-visible {
+  outline: 2px solid var(--silver-300);
+  outline-offset: -2px;
+}
+
+.error-details {
+  overflow-wrap: anywhere;
+  max-width: min(80vw, 56ch);
+  max-height: 25dvh;
+  overflow: auto;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.error-details summary, .profile__about summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.card--poster .card__title,
+.card--poster .card__caption {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 2.7em;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

@@ -452,12 +452,14 @@ async function followingEpisodes(item: BaseItem): Promise<string[]> {
 
 function PlaybackError({ message, onBack, onRetry }: { message: string; onBack: () => void; onRetry?: () => void }) {
   const [copied, setCopied] = useState(false);
+  const technical = /cannot read|is not a function|undefined|syntaxerror|typeerror|unexpected token|failed to execute/i.test(message);
   return (
     <div className="player player--error">
       <div className="player__message">
         <JellyfinMark size={44} />
         <h2>Playback unavailable</h2>
-        <p>{message}</p>
+        <p>{technical ? "Argent couldn't load this stream. Try again or choose another title." : message}</p>
+        {technical && <details className="error-details"><summary>Technical details</summary>{message}</details>}
         <div className="player__message-actions">
           <button className="btn btn--secondary btn--md" onClick={onBack} data-autofocus autoFocus>
             Go back

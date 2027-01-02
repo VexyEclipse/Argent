@@ -46,7 +46,8 @@ export default function PlaylistsPage() {
             <MediaCard
               key={list.Id}
               item={list}
-              subtitle={list.ChildCount ? `${list.ChildCount} ${list.ChildCount === 1 ? "title" : "titles"}` : "Empty"}
+              subtitle={list.ChildCount == null ? "Playlist" : list.ChildCount ? `${list.ChildCount} ${list.ChildCount === 1 ? "title" : "titles"}` : "Empty · Add titles"}
+              noPlay={list.ChildCount === 0}
               noPreview
             />
           ))}
@@ -54,7 +55,7 @@ export default function PlaylistsPage() {
       ) : (
         <EmptyState
           title="No playlists yet"
-          body="A playlist plays films and episodes one after another, in the order you choose. Open any title's menu and pick Add to playlist."
+          body="A playlist plays movies and episodes one after another, in the order you choose. Open any title's menu and pick Add to playlist."
         />
       )}
     </div>

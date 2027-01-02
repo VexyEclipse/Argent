@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/States";
 import { useEffect, useRef, useMemo, useState, useSyncExternalStore, type ReactNode, type ComponentType } from "react";
 import { Link } from "react-router";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
@@ -96,7 +97,7 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
   const [open, show] = useState<TrendEntry>();
   const [filter, setFilter] = useState("");
   const [originals, setOriginals] = useState(false);
-  const adding = view === "To Be Added";
+  const adding = view === "Saved suggestions";
   const include = (kind: string) => !adding && (!filter || filter === kind) && (kind === "anime" || (!!key && !tag));
   const anime = useFeed("anime", "", tag, include("anime"));
   const movies = useFeed("movies", key, "", include("movies"));
@@ -163,10 +164,10 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
   return (
     <>
       <div className="studio-actions shelf-tools">
-        {["For you", "To Be Added"].map((v) => (
+        {["For you", "Saved suggestions"].map((v) => (
           <button key={v} className="chip" aria-pressed={view === v} onClick={() => change(v)}>
             {v}
-            {v === "To Be Added" ? " · " + queue.length : ""}
+            {v === "Saved suggestions" ? " · " + queue.length : ""}
           </button>
         ))}
         {(!tag || adding) && (key || adding) && (
@@ -202,15 +203,11 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
         )}
       </div>
       {!list.length && (adding || (!pending && !more && !failed.length)) && (
-        <div className="quiet-state">
-          <strong>{filter ? "No titles in this category" : adding ? "Your list is empty" : "No new titles in this selection"}</strong>
-          <p>{adding ? "Save titles from For you to keep track of what to add next." : "Try another theme or include sequels."}</p>
-          {adding && (
-            <button className="chip" onClick={() => change("For you")}>
-              Explore suggestions
-            </button>
-          )}
-        </div>
+        <EmptyState
+          title={filter ? "No titles in this category" : adding ? "No saved suggestions" : "No new titles in this selection"}
+          body={adding ? "Save suggestions from For you to keep track of titles you may want to request." : "Try another theme or include sequels."}
+          action={adding && <button className="btn btn--secondary btn--md" onClick={() => change("For you")}>Explore suggestions</button>}
+        />
       )}
       {Array.from({ length: Math.ceil(list.length / 60) }, (_, n) => (
         <FeedBlock key={n}>{() => list.slice(n * 60, n * 60 + 60).map(({ e, id: local, why, related, uncertain }) => {
@@ -223,7 +220,7 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
                 <strong>{e.title}</strong>
               </button>
               <small className="suggestion-meta">
-                {[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Film" : "Series", e.genres[0]].filter(Boolean).join(" · ")}
+                {[e.year, e.kind === "anime" ? "Anime" : e.format === "movie" ? "Movie" : "Series", e.genres[0]].filter(Boolean).join(" · ")}
               </small>
               <small className="why">
                 {local ? (
@@ -235,7 +232,7 @@ export function Discover({ index, Match }: { index: IndexEntry[]; Match: Compone
                 )}
               </small>
               <button className="chip add-choice" aria-pressed={inList} onClick={() => toggle(e)}>
-                {inList ? (adding ? "Remove from list" : "✓ Added") : "+ To Be Added"}
+                {inList ? (adding ? "Remove suggestion" : "✓ Saved") : "Save suggestion"}
               </button>
               <MoreOptions>
                 <button className="chip" disabled={!!followed[e.key]} onClick={() => plans.set(id, e.key, { entry: e, date: e.date, state: "Saved" })}>

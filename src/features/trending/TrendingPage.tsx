@@ -33,7 +33,7 @@ export default function TrendingPage() {
             {missingKey && (
               <>
                 {" "}
-                Add a TMDB key in <Link to="/profile?tab=settings#settings-top-10">Settings</Link> for films and series too.
+                Add a TMDB key in <Link to="/profile?tab=settings#settings-top-10">Settings</Link> for movies and series too.
               </>
             )}
           </p>

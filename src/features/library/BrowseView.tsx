@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { eachFilmOnce, filmGroups } from "@/api/filmCopies";
@@ -206,6 +206,15 @@ export function BrowseView({
   const everything = !base.parentId && queryKey[1] === "all" && !activeFilterCount && !q && !letter;
   const extra = everything ? films.size - new Set(films.values()).size : loaded.length - all.length;
   const total = found === undefined ? undefined : found - extra;
+  const toolbar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = toolbar.current!;
+    const measure = () => el.parentElement?.style.setProperty("--toolbar-height", el.offsetHeight + "px");
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const showLetters = sortKey === "name" && platform !== "mobile" && !q;
 
   return (
@@ -222,7 +231,7 @@ export function BrowseView({
         {header}
       </header>
 
-      <div className="toolbar">
+      <div className="toolbar" ref={toolbar}>
         <label className="toolbar__search">
           <Icon name="search" size={17} />
           <input
@@ -234,38 +243,39 @@ export function BrowseView({
           />
         </label>
 
-        <label className="toolbar__sort">
-          <span className="sr-only">Sort by</span>
-          <select
-            className="select select--compact"
-            value={sortKey}
-            onChange={(e) => update({ sort: e.target.value === defaultSort ? null : e.target.value, order: null, letter: null })}
-          >
-            {sorts.map((s) => (
-              <option key={s} value={s}>
-                {SORTS[s].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {sortKey !== "random" && (
-          <button
-            className="btn btn--icon btn--sm toolbar__order"
-            onClick={() => update({ order: order === "Ascending" ? "Descending" : "Ascending" })}
-            aria-label={order === "Ascending" ? "Ascending" : "Descending"}
-            title={order === "Ascending" ? "Ascending" : "Descending"}
-          >
-            <Icon name="chevronDown" size={16} className={order === "Ascending" ? "flip" : ""} />
-          </button>
-        )}
-
+        <div className="toolbar__sorting">
+          <label className="toolbar__sort">
+            <span className="sr-only">Sort by</span>
+            <select
+              className="select select--compact"
+              value={sortKey}
+              onChange={(e) => update({ sort: e.target.value === defaultSort ? null : e.target.value, order: null, letter: null })}
+            >
+              {sorts.map((s) => (
+                <option key={s} value={s}>
+                  {SORTS[s].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sortKey !== "random" && (
+            <button
+              className="btn btn--icon btn--sm toolbar__order"
+              onClick={() => update({ order: order === "Ascending" ? "Descending" : "Ascending" })}
+              aria-label={order === "Ascending" ? "Ascending" : "Descending"}
+              title={order === "Ascending" ? "Ascending" : "Descending"}
+            >
+              <Icon name="chevronDown" size={16} className={order === "Ascending" ? "flip" : ""} />
+            </button>
+          )}
+        </div>
         {total !== 0 && (
-          <button className="chip" onClick={shufflePlay} title="Play a random title from this view">
+          <button className="chip toolbar__shuffle" onClick={shufflePlay} title="Play a random title from this view">
             <Icon name="shuffle" size={16} /> Shuffle play
           </button>
         )}
 
-        <button className={`chip ${filtersOpen || activeFilterCount ? "is-active" : ""}`} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>
+        <button className={`chip toolbar__filters ${filtersOpen || activeFilterCount ? "is-active" : ""}`} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>
           <Icon name="sliders" size={16} />
           Filters{activeFilterCount ? ` · ${activeFilterCount}` : ""}
         </button>
@@ -298,11 +308,11 @@ export function BrowseView({
                   ["unwatched", "Unwatched"],
                   ["watched", "Watched"],
                 ].map(([v, label]) => (
-                  <button key={v} className={`chip ${watched === v ? "is-active" : ""}`} onClick={() => update({ watched: v === "all" ? null : v })}>
+                  <button key={v} aria-pressed={watched === v} className={`chip ${watched === v ? "is-active" : ""}`} onClick={() => update({ watched: v === "all" ? null : v })}>
                     {label}
                   </button>
                 ))}
-                <button className={`chip ${favourites ? "is-active" : ""}`} onClick={() => update({ fav: favourites ? null : "1" })}>
+                <button aria-pressed={favourites} className={`chip ${favourites ? "is-active" : ""}`} onClick={() => update({ fav: favourites ? null : "1" })}>
                   <Icon name={favourites ? "heartFilled" : "heart"} size={14} /> Favourites
                 </button>
               </div>
@@ -315,6 +325,7 @@ export function BrowseView({
                 {decades.map((d) => (
                   <button
                     key={d}
+                    aria-pressed={decade === String(d)}
                     className={`chip ${decade === String(d) ? "is-active" : ""}`}
                     onClick={() => update({ decade: decade === String(d) ? null : String(d) })}
                   >
@@ -333,6 +344,7 @@ export function BrowseView({
                   return (
                     <button
                       key={g}
+                      aria-pressed={on}
                       className={`chip ${on ? "is-active" : ""}`}
                       onClick={() => update({ genres: (on ? genres.filter((x) => x !== g) : [...genres, g]).join("|") || null })}
                     >

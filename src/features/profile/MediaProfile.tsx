@@ -312,7 +312,7 @@ function BackupPanel({ userId, entries, items }: { userId: string; entries: [str
       <div>
         <h2 className="mp-subtitle">Backup &amp; import</h2>
         <p className="mp-muted">
-          A JSON backup keeps everything. The CSV works with Letterboxd's importer (films only there). Import either one, or a Letterboxd export (ratings.csv,
+          A JSON backup keeps everything. The CSV works with Letterboxd's importer (movies only there). Import either one, or a Letterboxd export (ratings.csv,
           reviews.csv or diary.csv).
         </p>
       </div>

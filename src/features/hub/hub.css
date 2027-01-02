@@ -454,17 +454,9 @@ html[data-platform="tv"] .hub-grid {
 .more-actions .select {
   font-size: 0.85em;
 }
-.hub .quiet-state {
-  display: grid;
-  place-items: center;
-  min-height: 165px;
-  border-radius: var(--radius-lg);
-  padding: 26px 16px;
-  text-align: center;
-  background: radial-gradient(ellipse at top, #25262c, var(--bg-1));
-}
-.quiet-state strong {
-  font: 600 1.3em var(--font-display);
+.hub .state__body {
+  margin: 0 0 var(--sp-2);
+  max-width: 44ch;
 }
 .month-layout {
   display: grid;
@@ -1109,4 +1101,15 @@ a.story:hover,
   .hub .season-picker.compact-only {
     display: block;
   }
+}
+
+.hub .hub-tabs {
+  flex-wrap: nowrap;
+  padding-inline: 3px;
+  padding-block: 4px;
+}
+.hub .hub-tabs .chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 40px;
 }

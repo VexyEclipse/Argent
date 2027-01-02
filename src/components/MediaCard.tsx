@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import type { BaseItem } from "@/api/types";
 import { landscapeImage, plainImage, posterImage } from "@/api/images";
 import { hasCopies, inLibraryPath, rowOf, subscribeCopies, unwatchedCount } from "@/api/duplicates";
-import { cardSubtitle, progressOf } from "@/api/format";
+import { cardSubtitle, plainText, progressOf } from "@/api/format";
 import { getEpisodes, getLibraryRoots } from "@/api/jellyfin";
 import { useAuth } from "@/auth/AuthProvider";
 import { openMenu, toggleSelected, useIsSelected, useSelecting } from "@/features/manage/store";
@@ -31,6 +31,7 @@ interface Props {
   showProgress?: boolean;
   /** Clicking the card starts playback (Continue Watching, Next Up). */
   playOnClick?: boolean;
+  showOverview?: boolean;
   /** Added to the play address ("clip=1"). */
   playQuery?: string;
   onDismiss?: (item: BaseItem) => void;
@@ -104,6 +105,7 @@ export const MediaCard = memo(function MediaCard({
   caption,
   showProgress = true,
   playOnClick,
+  showOverview,
   playQuery,
   onDismiss,
   dismissLabel = "Not interested",
@@ -342,6 +344,7 @@ export const MediaCard = memo(function MediaCard({
           <span className="card__title">{title}</span>
           {sub && <span className="card__sub">{sub}</span>}
           {caption && <span className="card__caption">{caption}</span>}
+          {showOverview && shown.Overview && <span className="card__overview">{plainText(shown.Overview)}</span>}
         </div>
       </Link>
       {/* Buttons sit over the artwork but outside the link (no buttons inside anchors). */}

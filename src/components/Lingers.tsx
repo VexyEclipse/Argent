@@ -1,8 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import { prefersReducedMotion } from "@/platform/motion";
 
 /** How long something closing stays on screen to play its exit: --dur-fast in tokens.css. */
 const EXIT_MS = 140;
+
+// Portalled dialogs inherit the exit state even outside the original DOM tree.
+export const LeavingContext = createContext(false);
 
 /**
  * Keeps the last value for a moment after it goes away, so whatever showed it can play an
@@ -34,7 +37,7 @@ export function Lingers<T>({ when, children }: { when: T | null | undefined | fa
   if (shown === null) return null;
   return (
     <div className="lingers" data-leaving={leaving || undefined}>
-      {children(shown)}
+      <LeavingContext.Provider value={leaving}>{children(shown)}</LeavingContext.Provider>
     </div>
   );
 }

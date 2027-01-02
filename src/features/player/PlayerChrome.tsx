@@ -376,7 +376,7 @@ export function BottomBar(p: BottomBarProps) {
           options={[
             { value: 0, label: "Off" },
             ...(p.sleep && p.sleep !== "end" ? [{ value: -2, label: sleepLabel(p.sleep) }] : []),
-            { value: -1, label: p.item?.Type === "Episode" ? "End of this episode" : "End of this film" },
+            { value: -1, label: p.item?.Type === "Episode" ? "End of this episode" : "End of this movie" },
             ...SLEEP_MINUTES.map((m) => ({ value: m, label: `${m} minutes` })),
           ]}
         />

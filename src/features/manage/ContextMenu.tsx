@@ -58,7 +58,7 @@ function useActions(item: BaseItem, extras: MenuExtra[] = [], ownPage = false): 
   const isList = item.Type === "BoxSet" || item.Type === "Playlist";
 
   const watch: Action[] = [];
-  if (playable) {
+  if (playable && !(item.Type === "Playlist" && item.ChildCount === 0)) {
     watch.push({ id: "play", label: progress > 0 && progress < 98 ? "Resume" : "Play", icon: "play", run: () => navigate(playPathOf(item)) });
     if (progress > 0 && progress < 98) watch.push({ id: "restart", label: "Play from start", icon: "skipPrev", run: () => navigate(`/play/${item.Id}?start=0`) });
   }
@@ -223,7 +223,13 @@ export function ContextMenu({ menu }: { menu: MenuState }) {
     const outside = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && closeMenu();
     const close = () => closeMenu();
     // Its own scrolling (a long menu on a short screen) isn't the page moving away under it.
-    const scrolled = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target)) && closeMenu();
+    // A scroll that revealed the trigger can dispatch after the menu has opened.
+    const { scrollX, scrollY } = window;
+    const scrolled = (e: Event) => {
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
+      if (e.target === document && window.scrollX === scrollX && window.scrollY === scrollY) return;
+      closeMenu();
+    };
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", close);

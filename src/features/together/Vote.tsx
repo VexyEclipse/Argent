@@ -104,7 +104,7 @@ export function Vote({ group }: { group: GroupInfo }) {
             <option key={n}>{n}</option>
           ))}
         </select>
-        <input placeholder="Find a film or series" aria-label="Suggest a title" value={term} onChange={(e) => search(e.target.value)} />
+        <input placeholder="Find a movie or series" aria-label="Suggest a title" value={term} onChange={(e) => search(e.target.value)} />
       </div>
       <button className="chip" aria-pressed={sharedOnly} onClick={() => filter(!sharedOnly)}>
         {sharedOnly ? "All choices" : "Confirmed by everyone"}

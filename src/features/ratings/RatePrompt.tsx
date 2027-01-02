@@ -1,3 +1,4 @@
+import { ModalPortal } from "@/components/ModalPortal";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CARD_FIELDS, getItems } from "@/api/jellyfin";
@@ -103,125 +104,127 @@ export function RateDialog({ target, mode, onClose }: DialogProps) {
   const eyebrow = mode === "edit" ? (existing ? "Your rating" : `Rate this ${TYPE_LABEL[target.type].toLowerCase()}`) : `Finished · ${TYPE_LABEL[target.type]}`;
 
   return (
-    <div ref={box} tabIndex={-1} className="rate" role="dialog" aria-modal="true" aria-label={`Rate ${target.name}`} data-nav-trap>
-      {backdrop && <img className="rate__bg" src={backdrop.url} alt="" aria-hidden="true" />}
-      <div className="rate__scrim" />
-      <div className="rate__panel fade-in">
-        <div className="rate__head">
-          {poster && !logo && <Artwork image={poster} className="rate__poster" />}
-          <span className="eyebrow">{eyebrow}</span>
-          {logo ? <img className="rate__logo" src={logo.url} alt={target.name} /> : null}
-          <h2 className="rate__title">
-            {rewatch ? "Watched again: what would you rate " : "What would you rate "}
-            <strong>{target.name}</strong>?
-          </h2>
-          {rewatch && existing && (
-            <p className="rate__previous">
-              You gave it {formatStars(existing.stars)}/10 on {fmtDate(existing.ratedAt)}. Your old score is kept in your diary.
-            </p>
-          )}
-        </div>
+    <ModalPortal>
+      <div ref={box} tabIndex={-1} className="rate" role="dialog" aria-modal="true" aria-label={`Rate ${target.name}`} data-nav-trap>
+        {backdrop && <img className="rate__bg" src={backdrop.url} alt="" aria-hidden="true" />}
+        <div className="rate__scrim" />
+        <div className="rate__panel fade-in">
+          <div className="rate__head">
+            {poster && !logo && <Artwork image={poster} className="rate__poster" />}
+            <span className="eyebrow">{eyebrow}</span>
+            {logo ? <img className="rate__logo" src={logo.url} alt={target.name} /> : null}
+            <h2 className="rate__title">
+              {rewatch ? "Watched again: what would you rate " : "What would you rate "}
+              <strong>{target.name}</strong>?
+            </h2>
+            {rewatch && existing && (
+              <p className="rate__previous">
+                You gave it {formatStars(existing.stars)}/10 on {fmtDate(existing.ratedAt)}. Your old score is kept in your diary.
+              </p>
+            )}
+          </div>
 
-        <div className="rate__stars" role="radiogroup" aria-label="Score out of 10" onMouseLeave={() => setHover(0)}>
-          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-            const fill = starFill(shown, n);
-            const last = stars > 0 && Math.ceil(stars) === n;
-            return (
+          <div className="rate__stars" role="radiogroup" aria-label="Score out of 10" onMouseLeave={() => setHover(0)}>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+              const fill = starFill(shown, n);
+              const last = stars > 0 && Math.ceil(stars) === n;
+              return (
+                <button
+                  key={n}
+                  ref={n === 1 ? firstStar : undefined}
+                  type="button"
+                  role="radio"
+                  aria-checked={last}
+                  aria-label={last ? `${formatStars(stars)} out of 10. Press again to take off a quarter` : `${n} out of 10`}
+                  className={`rate__star ${fill === 1 ? "is-on" : ""} ${previewing && n <= hover ? "is-preview" : ""}`}
+                  onMouseEnter={() => setHover(n)}
+                  onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHover(n)}
+                  onBlur={() => setHover(0)}
+                  onClick={() => {
+                    setStars((cur) => pickStar(cur, n));
+                    // Stop previewing so the quarter you just took off shows straight away.
+                    setHover(n);
+                  }}
+                >
+                  <Icon name="star" size={starSize} />
+                  {fill > 0 && fill < 1 && (
+                    <span className="rate__star-part" style={{ clipPath: `inset(0 calc(50% + ${starSize * (0.5 - starPaintWidth(fill))}px) 0 0)` }} aria-hidden="true">
+                      <Icon name="star" size={starSize} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="rate__score" aria-live="polite">
+            {shown ? (
+              <>
+                <strong>{formatStars(shown)}</strong>
+                <span> / 10</span>
+                {!previewing && <span className="rate__hint rate__hint--quarter">Tap star {Math.ceil(stars)} again for quarter scores</span>}
+              </>
+            ) : (
+              <span className="rate__hint">Pick a score from 1 to 10</span>
+            )}
+          </div>
+
+          <div className="rate__tags" role="group" aria-label="Quick tags">
+            {tagOptions.map((t) => (
               <button
-                key={n}
-                ref={n === 1 ? firstStar : undefined}
+                key={t}
                 type="button"
-                role="radio"
-                aria-checked={last}
-                aria-label={last ? `${formatStars(stars)} out of 10. Press again to take off a quarter` : `${n} out of 10`}
-                className={`rate__star ${fill === 1 ? "is-on" : ""} ${previewing && n <= hover ? "is-preview" : ""}`}
-                onMouseEnter={() => setHover(n)}
-                onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHover(n)}
-                onBlur={() => setHover(0)}
-                onClick={() => {
-                  setStars((cur) => pickStar(cur, n));
-                  // Stop previewing so the quarter you just took off shows straight away.
-                  setHover(n);
-                }}
+                className={`chip ${tags.includes(t) ? "is-active" : ""}`}
+                aria-pressed={tags.includes(t)}
+                onClick={() => toggleTag(t)}
               >
-                <Icon name="star" size={starSize} />
-                {fill > 0 && fill < 1 && (
-                  <span className="rate__star-part" style={{ clipPath: `inset(0 calc(4px + ${starSize * (1 - starPaintWidth(fill))}px) 0 0)` }} aria-hidden="true">
-                    <Icon name="star" size={starSize} />
-                  </span>
-                )}
+                {t}
               </button>
-            );
-          })}
-        </div>
-        <div className="rate__score" aria-live="polite">
-          {shown ? (
-            <>
-              <strong>{formatStars(shown)}</strong>
-              <span> / 10</span>
-              {!previewing && <span className="rate__hint rate__hint--quarter">Tap star {Math.ceil(stars)} again for quarter scores</span>}
-            </>
-          ) : (
-            <span className="rate__hint">Pick a score from 1 to 10</span>
-          )}
-        </div>
+            ))}
+          </div>
 
-        <div className="rate__tags" role="group" aria-label="Quick tags">
-          {tagOptions.map((t) => (
+          <label className="field rate__note">
+            <span className="field__label">Why? (optional)</span>
+            <textarea
+              className="input rate__textarea"
+              value={note}
+              maxLength={MAX_NOTE}
+              rows={3}
+              placeholder="What made it good, or bad?"
+              onChange={(e) => setNote(e.target.value)}
+            />
+            {note.length > MAX_NOTE * 0.8 && <span className="rate__count">{MAX_NOTE - note.length} left</span>}
+          </label>
+          <div className="rate__spoiler">
+            <span>
+              <Icon name="eye" size={16} /> Contains spoilers
+            </span>
             <button
-              key={t}
-              type="button"
-              className={`chip ${tags.includes(t) ? "is-active" : ""}`}
-              aria-pressed={tags.includes(t)}
-              onClick={() => toggleTag(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+              className="switch"
+              role="switch"
+              aria-checked={spoiler}
+              aria-label="Note contains spoilers"
+              disabled={!note.trim()}
+              onClick={() => setSpoiler((v) => !v)}
+            />
+          </div>
 
-        <label className="field rate__note">
-          <span className="field__label">Why? (optional)</span>
-          <textarea
-            className="input rate__textarea"
-            value={note}
-            maxLength={MAX_NOTE}
-            rows={3}
-            placeholder="What made it good, or bad?"
-            onChange={(e) => setNote(e.target.value)}
-          />
-          {note.length > MAX_NOTE * 0.8 && <span className="rate__count">{MAX_NOTE - note.length} left</span>}
-        </label>
-        <div className="rate__spoiler">
-          <span>
-            <Icon name="eye" size={16} /> Contains spoilers
-          </span>
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={spoiler}
-            aria-label="Note contains spoilers"
-            disabled={!note.trim()}
-            onClick={() => setSpoiler((v) => !v)}
-          />
-        </div>
-
-        <div className="rate__actions">
-          {mode === "edit" && existing && (
-            <Button variant="ghost" icon="close" onClick={remove} className="rate__remove">
-              Remove rating
+          <div className="rate__actions">
+            {mode === "edit" && existing && (
+              <Button variant="ghost" icon="close" onClick={remove} className="rate__remove">
+                Remove rating
+              </Button>
+            )}
+            <span className="rate__spacer" />
+            <Button variant="ghost" onClick={dismiss}>
+              {mode === "edit" ? "Cancel" : rewatch ? "Keep old score" : "Skip"}
             </Button>
-          )}
-          <span className="rate__spacer" />
-          <Button variant="ghost" onClick={dismiss}>
-            {mode === "edit" ? "Cancel" : rewatch ? "Keep old score" : "Skip"}
-          </Button>
-          <Button variant="primary" icon="star" disabled={!stars} onClick={save}>
-            {mode === "edit" ? "Save" : "Save rating"}
-          </Button>
+            <Button variant="primary" icon="star" disabled={!stars} onClick={save}>
+              {mode === "edit" ? "Save" : "Save rating"}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
 

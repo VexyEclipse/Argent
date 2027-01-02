@@ -1,3 +1,4 @@
+import { usePlatform } from "@/platform/platform";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
@@ -21,6 +22,7 @@ export default function WatchlistPage() {
   usePageTitle("Watchlist");
   const { user } = useAuth();
   const items = useWatchlistItems();
+  const platform = usePlatform();
   const [filter, setFilter] = useState<Filter>("all");
 
   const shown = (items.data ?? []).filter((i) => filter === "all" || i.Type === filter);
@@ -48,7 +50,11 @@ export default function WatchlistPage() {
       {items.count === 0 ? (
         <EmptyState
           title="Nothing on your watchlist yet"
-          body="Save films and shows for later with the bookmark button on any poster or details page. Your list follows you to every device."
+          body={platform === "desktop"
+            ? "Select the bookmark on a movie or series poster or its details page. Your list syncs across devices."
+            : platform === "tv"
+              ? "Open a movie or series and choose the bookmark. Hold OK on a poster for more actions."
+              : "Open a movie or series and tap Watchlist. Press and hold a poster for more actions."}
           action={
             <Link to="/movies" className="btn btn--secondary btn--md">
               <span className="btn__label">Browse movies</span>

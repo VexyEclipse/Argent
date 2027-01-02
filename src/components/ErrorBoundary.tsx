@@ -71,12 +71,15 @@ export class ErrorBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     const chunk = isChunkError(error);
-    const message = chunk ? "Argent was updated while this page was open." : error instanceof Error ? error.message : "Something went wrong.";
+    const message = chunk ? "Argent was updated while this page was open." : "Try again or return Home. If the problem continues, reload Argent.";
     return (
       <div className={this.props.fullScreen ? "crash crash--full" : "crash"} role="alert" data-nav-trap={this.props.fullScreen || undefined}>
         <JellyfinMark size={44} />
         <h2 className="crash__title">{chunk ? "A new version is available" : "This screen ran into a problem"}</h2>
         <p className="crash__body">{message}</p>
+        {!chunk && error instanceof Error && (
+          <details className="error-details"><summary>Technical details</summary>{error.message}</details>
+        )}
         <div className="crash__actions">
           {!chunk && (
             <Button variant="primary" onClick={this.retry} data-autofocus>

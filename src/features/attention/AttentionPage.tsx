@@ -104,8 +104,8 @@ export default function AttentionPage() {
           {titles.data && (
             <p className="browse__count">
               {count
-                ? `${count} ${count === 1 ? "thing" : "things"} to look at in ${titles.data.length.toLocaleString()} films and shows`
-                : `Nothing to fix in ${titles.data.length.toLocaleString()} films and shows`}
+                ? `${count} ${count === 1 ? "thing" : "things"} to look at in ${titles.data.length.toLocaleString()} movies and shows`
+                : `Nothing to fix in ${titles.data.length.toLocaleString()} movies and shows`}
             </p>
           )}
         </div>
@@ -145,7 +145,7 @@ export default function AttentionPage() {
 
           <Section
             title="In the library more than once"
-            hint="Argent shows a film with two files once, with both as versions. Delete a copy only if you don't want that file."
+            hint="Argent shows a movie with two files once, with both as versions. Delete a copy only if you don't want that file."
             list={twice}
           >
             {(group) => (
@@ -164,7 +164,7 @@ export default function AttentionPage() {
             )}
           </Section>
 
-          <Section title="Clips that became films" hint="Samples and trailers with an entry of their own, by their file names." list={clips}>
+          <Section title="Clips that became movies" hint="Samples and trailers with an entry of their own, by their file names." list={clips}>
             {(i) => (
               <TitleRow key={i.Id} item={i} ignored={isIgnored(`clip:${i.Id}`)} onIgnore={() => toggle(`clip:${i.Id}`)}>
                 <Button size="sm" icon="trash" onClick={() => openDialog("delete", [i])}>
@@ -174,7 +174,7 @@ export default function AttentionPage() {
             )}
           </Section>
 
-          {!count && <p className="attention__clear">Every film and show has a match and a poster, and none is there twice.</p>}
+          {!count && <p className="attention__clear">Every movie and show has a match and a poster, and none is there twice.</p>}
 
           <section className="attention__section">
             <div className="attention__head attention__head--action">

@@ -32,7 +32,7 @@ export function OfflineShell() {
       <header className="offline-bar">
         <JellyfinLogo size={24} />
         <span className="offline-bar__text">
-          <strong>Offline</strong> · {account?.serverName ?? "Your server"} can't be reached, so here are your downloads.
+          <strong>Offline</strong> · {account?.serverName ?? "Your server"} is unavailable. Saved titles are ready.
         </span>
         <Button
           variant="secondary"

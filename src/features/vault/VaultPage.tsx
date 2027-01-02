@@ -146,7 +146,7 @@ const VaultCard = memo(function VaultCard({ row, userId, admin, users, isNew, sh
               {e.seasons ? <span> · {plural(e.seasons, "season")}</span> : null}
             </>
           ) : (
-            <strong>{runtime(e.minutes) || "Film"}</strong>
+            <strong>{runtime(e.minutes) || "Movie"}</strong>
           )}
         </p>
         <div className="vcard__progress" title={progressText}>
@@ -255,7 +255,7 @@ function Stat({
   active,
   onClick,
 }: {
-  value: number;
+  value: number | null;
   label: string;
   tone?: "missing" | "incomplete";
   active?: boolean;
@@ -263,8 +263,8 @@ function Stat({
 }) {
   const content = (
     <>
-      <span className="vstat__value" title={value >= 10_000 ? value.toLocaleString() : undefined}>
-        {value >= 10_000 ? compact.format(value) : value.toLocaleString()}
+      <span className="vstat__value" title={value !== null && value >= 10_000 ? value.toLocaleString() : undefined}>
+        {value === null ? "—" : value >= 10_000 ? compact.format(value) : value.toLocaleString()}
       </span>
       <span className="vstat__label">{label}</span>
     </>
@@ -378,7 +378,7 @@ export default function VaultPage() {
       <header className="vault-page__header">
         <h1 className="page-title">Vault</h1>
         <p className="vault-page__desc">
-          Every show and film you've had in your library, kept on this device and your account. If a title disappears (a failed drive, a removed folder) it
+          Every show and movie you've had in your library, kept on this device and your account. If a title disappears (a failed drive, a removed folder) it
           stays here, marked Missing, with your progress. A title leaves the Vault when you delete it in Argent or hide it here.
         </p>
       </header>
@@ -389,14 +389,14 @@ export default function VaultPage() {
             <Stat value={stats.movies} label={stats.movies === 1 ? "Movie" : "Movies"} />
             <Stat value={stats.episodes} label="Episodes" />
             <Stat
-              value={stats.missing}
+              value={meta.checkedAt ? stats.missing : null}
               label="Missing"
               tone="missing"
               active={filter === "missing"}
               onClick={() => setFilter(filter === "missing" ? "all" : "missing")}
             />
             <Stat
-              value={stats.incomplete}
+              value={meta.checkedAt ? stats.incomplete : null}
               label="Incomplete"
               tone="incomplete"
               active={filter === "incomplete"}
@@ -429,7 +429,7 @@ export default function VaultPage() {
             <p className="vault__empty-title">{check.checking ? "Filling your Vault…" : "Your Vault is empty"}</p>
             <p className="vault__empty-body">
               {check.checking
-                ? "Argent is listing every show and film in your library. It only takes a moment."
+                ? "Argent is listing every show and movie in your library. It only takes a moment."
                 : "Argent checks your library every few hours. Check now to fill it straight away."}
             </p>
           </div>

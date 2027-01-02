@@ -1,3 +1,5 @@
+import { ModalPortal } from "@/components/ModalPortal";
+import { usePlatform } from "@/platform/platform";
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getViews } from "@/api/jellyfin";
@@ -69,6 +71,7 @@ function writeContentMode(value: string, c: MediaBarConfig) {
 
 export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) {
   const { config, locked, update, reset } = mb;
+  const mobile = usePlatform() === "mobile";
   const panel = useRef<HTMLDivElement>(null);
   useDialogFocus(panel);
   const views = useQuery({ queryKey: ["views"], queryFn: getViews, staleTime: 5 * 60_000 });
@@ -95,8 +98,8 @@ export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) 
 
   const isLocked = (key: string) => locked.has(key) || (key === "contentMode" && (locked.has("maxMovies") || locked.has("maxSeries")));
 
-  return (
-    <div className="mb-settings" ref={panel} tabIndex={-1} role="dialog" aria-label="Featured settings" data-nav-trap>
+  const settings = (
+    <div aria-modal={mobile || undefined} className="mb-settings" ref={panel} tabIndex={-1} role="dialog" aria-label="Featured settings" data-nav-trap>
       <div className="mb-settings__header">
         <span className="eyebrow">Featured</span>
         <button className="mb-ctrl" onClick={onClose} aria-label="Close settings" data-autofocus>
@@ -201,4 +204,9 @@ export function SettingsPanel({ mb, onClose }: { mb: MB; onClose: () => void }) 
       </div>
     </div>
   );
+  return mobile ? (
+    <ModalPortal>
+      <div className="modal-backdrop mb-sheet">{settings}</div>
+    </ModalPortal>
+  ) : settings;
 }

@@ -243,3 +243,34 @@ html[data-platform="mobile"] .row--genres {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+
+.card__overview { display: none; }
+html[data-platform="mobile"] .row--solo .card--landscape {
+  width: min(100%, 480px);
+}
+@media (min-width: 768px) {
+  html:not([data-platform="mobile"]) .row--solo .card--landscape {
+    width: min(100%, 960px);
+    --image-width: min(48%, var(--landscape-w));
+  }
+  html:not([data-platform="mobile"]) .row--solo .card__link {
+    display: grid;
+    grid-template-columns: var(--image-width) minmax(0, 1fr);
+    align-items: center;
+    background: var(--bg-1);
+  }
+  html:not([data-platform="mobile"]) .row--solo .card__overlay { width: var(--image-width); }
+  .row--solo .card__text { padding: clamp(16px, 2vw, 32px); }
+  .row--solo .card__title {
+    font: 600 var(--fs-h2)/1.2 var(--font-display);
+  }
+  html:not([data-platform="mobile"]) .row--solo .card__overview {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 12px;
+    color: var(--text-2);
+    font-size: var(--fs-small);
+  }
+}

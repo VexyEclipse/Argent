@@ -1,3 +1,4 @@
+import { useActiveStrip } from "@/components/useActiveStrip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ const SMART_EXAMPLES = [
   "I rated 9+",
   "anime complete seasons",
   "90s comedies under 2 hours",
-  "unwatched sci-fi films",
+  "unwatched sci-fi movies",
   "highly rated anime",
   "something like Interstellar",
   "series from HBO",
@@ -89,6 +90,7 @@ export default function SearchPage() {
   const [draft, setDraft] = useState(params.get("q") ?? "");
   const term = (params.get("q") ?? "").trim();
   const filter = (params.get("type") as Filter) || "all";
+  const filtersRef = useActiveStrip<HTMLDivElement>(filter + ":" + term);
   const sort = (params.get("sort") as Sort) || "relevance";
   const input = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState(readRecent);
@@ -278,7 +280,7 @@ export default function SearchPage() {
           className="search__input"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Titles, people, or try “90s comedies under 2 hours”"
+          placeholder="Titles or people"
           autoFocus
           data-autofocus
           data-search-box
@@ -300,10 +302,10 @@ export default function SearchPage() {
       </div>
 
       <div className="search__controls">
-        <div className="search__filters" data-nav-row>
+        <div ref={filtersRef} className="search__filters active-strip" data-nav-row>
           {smartOn && <PinSearch term={term} filter={filter} query={smart} />}
           {FILTERS.map(([v, label]) => (
-            <button key={v} className={`chip ${filter === v ? "is-active" : ""}`} onClick={() => set({ type: v === "all" ? null : v })}>
+            <button key={v} aria-pressed={filter === v} className={`chip ${filter === v ? "is-active" : ""}`} onClick={() => set({ type: v === "all" ? null : v })}>
               {label}
             </button>
           ))}

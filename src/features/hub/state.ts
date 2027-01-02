@@ -39,9 +39,13 @@ export function useQueue() {
   const list = queue.use();
   const id = useAuth().user?.Id ?? "";
   const ids = Object.keys(list).sort((a, b) => list[a].at - list[b].at);
-  const add = (i: BaseItem) => queue.set(id, i.Id, { name: i.Type === "Episode" ? i.SeriesName + " · E" + i.IndexNumber : i.Name, at: Date.now() });
+  const first = () => ids.length ? list[ids[0]].at - 1 : Date.now();
+  const add = (i: BaseItem, next = false) => queue.set(id, i.Id, {
+    name: i.Type === "Episode" ? i.SeriesName + " · E" + i.IndexNumber : i.Name,
+    at: next ? first() : Math.max(Date.now(), ids.length ? list[ids[ids.length - 1]].at + 1 : 0),
+  });
   const remove = useCallback((key: string) => queue.remove(id, key), [id]);
-  const move = (key: string) => queue.set(id, key, { ...list[key], at: Math.min(...Object.values(list).map((i) => i.at)) - 1 });
+  const move = (key: string) => queue.set(id, key, { ...list[key], at: first() });
   return { list, ids, add, move, remove };
 }
 export function useProtected(item?: BaseItem | null) {

@@ -1,3 +1,4 @@
+import { ModalPortal } from "@/components/ModalPortal";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { trackTitle } from "@/api/format";
@@ -53,58 +54,60 @@ export function DownloadDialog({ items, title, onClose }: { items: BaseItem[]; t
   };
 
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()} data-nav-trap>
-      <div ref={box} tabIndex={-1} className="modal dl-dialog" role="dialog" aria-modal="true" aria-label={`Download ${title}`}>
-        <header className="dl-dialog__head">
-          <div>
-            <h2 className="modal__title">Download</h2>
-            <p className="dl-dialog__sub">{title}</p>
+    <ModalPortal>
+      <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()} data-nav-trap>
+        <div ref={box} tabIndex={-1} className="modal dl-dialog" role="dialog" aria-modal="true" aria-label={`Download ${title}`}>
+          <header className="dl-dialog__head">
+            <div>
+              <h2 className="modal__title">Download</h2>
+              <p className="dl-dialog__sub">{title}</p>
+            </div>
+            <Button variant="icon" icon="close" onClick={onClose} aria-label="Close" />
+          </header>
+
+          <div className="dl-dialog__options" role="radiogroup" aria-label="Quality">
+            {QUALITIES.map((q) => (
+              <button key={q.id} role="radio" aria-checked={quality === q.id} className={`dl-option ${quality === q.id ? "is-active" : ""}`} onClick={() => setQuality(q.id)}>
+                <span className="dl-option__check">{quality === q.id && <Icon name="check" size={16} />}</span>
+                <span className="dl-option__text">
+                  <span className="dl-option__label">{q.label}</span>
+                  <span className="dl-option__detail">{q.detail}</span>
+                </span>
+                <span className="dl-option__size">{q.id === "original" ? "" : "~"}{formatBytes(sizeFor(items, q.id))}</span>
+              </button>
+            ))}
           </div>
-          <Button variant="icon" icon="close" onClick={onClose} aria-label="Close" />
-        </header>
 
-        <div className="dl-dialog__options" role="radiogroup" aria-label="Quality">
-          {QUALITIES.map((q) => (
-            <button key={q.id} role="radio" aria-checked={quality === q.id} className={`dl-option ${quality === q.id ? "is-active" : ""}`} onClick={() => setQuality(q.id)}>
-              <span className="dl-option__check">{quality === q.id && <Icon name="check" size={16} />}</span>
-              <span className="dl-option__text">
-                <span className="dl-option__label">{q.label}</span>
-                <span className="dl-option__detail">{q.detail}</span>
-              </span>
-              <span className="dl-option__size">{q.id === "original" ? "" : "~"}{formatBytes(sizeFor(items, q.id))}</span>
-            </button>
-          ))}
+          {audioTracks.length > 1 && (
+            <label className="field">
+              <span className="field__label">Audio</span>
+              <select className="select" value={audio ?? ""} onChange={(e) => setAudio(Number(e.target.value))}>
+                {audioTracks.map((a) => (
+                  <option key={a.Index} value={a.Index}>
+                    {trackTitle(a)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <p className="dl-dialog__note">
+            Subtitles in text formats come with it. {quality === "original" ? "If this device can't play the file as it is, a High-quality copy is made instead." : "The server makes the copy as it downloads, so a long movie can take a while."}
+            {free !== null && ` ${formatBytes(free)} free on this device.`}
+          </p>
+          {tooBig && <p className="dl-dialog__warn">That's more than the space left on this device.</p>}
+
+          <footer className="dl-dialog__foot">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button variant="primary" icon="download" onClick={start} data-autofocus>
+              Download{items.length > 1 ? ` ${items.length}` : ""}
+            </Button>
+          </footer>
         </div>
-
-        {audioTracks.length > 1 && (
-          <label className="field">
-            <span className="field__label">Audio</span>
-            <select className="select" value={audio ?? ""} onChange={(e) => setAudio(Number(e.target.value))}>
-              {audioTracks.map((a) => (
-                <option key={a.Index} value={a.Index}>
-                  {trackTitle(a)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <p className="dl-dialog__note">
-          Subtitles in text formats come with it. {quality === "original" ? "If this device can't play the file as it is, a High-quality copy is made instead." : "The server makes the copy as it downloads, so a long film can take a while."}
-          {free !== null && ` ${formatBytes(free)} free on this device.`}
-        </p>
-        {tooBig && <p className="dl-dialog__warn">That's more than the space left on this device.</p>}
-
-        <footer className="dl-dialog__foot">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" icon="download" onClick={start} data-autofocus>
-            Download{items.length > 1 ? ` ${items.length}` : ""}
-          </Button>
-        </footer>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
 

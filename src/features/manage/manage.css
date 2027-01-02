@@ -3,7 +3,8 @@
   position: fixed;
   z-index: var(--z-modal);
   width: 264px;
-  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overscroll-behavior: contain;
   overflow-y: auto;
   padding: 6px;
   border-radius: 14px;
@@ -117,6 +118,9 @@
 .cmenu__item.is-danger:focus {
   background: rgb(217 163 163 / 0.12);
 }
+html[data-platform="mobile"] .cmenu__item {
+  height: 44px;
+}
 html[data-platform="tv"] .cmenu {
   width: 340px;
 }
@@ -200,13 +204,13 @@ html[data-platform="mobile"] .selbar .btn__label {
 }
 
 /* ---------- Dialog frame ---------- */
-.mdialog {
+.modal.mdialog {
   display: flex;
   flex-direction: column;
   padding: 0;
   overflow: hidden;
 }
-.mdialog--wide {
+.modal.mdialog--wide {
   width: min(860px, 100%);
   max-height: min(88vh, 900px);
 }
@@ -386,6 +390,7 @@ html[data-platform="mobile"] .selbar .btn__label {
   min-width: 0;
 }
 .mdialog__picks {
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1070,4 +1075,63 @@ html[data-platform="mobile"] .idq {
 }
 .editions__reset {
   margin-right: auto;
+}
+
+.modal.mdialog {
+  max-height: min(90dvh, 100%, 900px);
+}
+.mdialog__body {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.mdialog__body > * {
+  flex-shrink: 0;
+}
+.mdialog__foot {
+  flex-wrap: wrap;
+}
+.mdialog__body .mimg__tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+  border-radius: var(--radius);
+}
+@media (max-width: 520px) {
+  .modal.mdialog {
+    width: 100%;
+  }
+  .mdialog__head, .mdialog__body, .mdialog__foot {
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .mdialog__foot {
+    gap: 8px;
+  }
+  .mdialog__foot-note {
+    flex-basis: 100%;
+  }
+  .mdialog__foot .btn {
+    padding-inline: 12px;
+  }
+  .mident__form, .meta-form__grid, .meta-form__pair, .mimg__grid.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mident__name {
+    grid-column: auto;
+  }
+  .meta-form__identify, .mdialog__create {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mdialog__create .input {
+    flex: none;
+    width: 100%;
+  }
+  .mdialog__body .mimg__tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .mdialog__body .mimg__tabs button {
+    justify-content: center;
+    padding-inline: 4px;
+  }
 }

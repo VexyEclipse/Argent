@@ -131,13 +131,22 @@ html[data-platform="mobile"] .dl-art--wide {
 }
 
 /* ---- Download dialog ---- */
-.dl-dialog {
-  width: min(480px, calc(100vw - 32px));
+.modal.dl-dialog {
+  width: min(480px, 100%);
+  max-height: min(90dvh, 100%);
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 80px;
+  --dialog-space: clamp(12px, 4vw, 24px);
+  padding: var(--dialog-space);
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
 }
+.dl-dialog > * {
+  flex-shrink: 0;
+}
 .dl-dialog__head {
+  overflow-wrap: anywhere;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -200,6 +209,12 @@ html[data-platform="mobile"] .dl-art--wide {
   font-size: var(--fs-small);
 }
 .dl-dialog__foot {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-space));
+  background: var(--bg-1);
+  padding-block: 8px;
+  box-shadow: 0 -8px 10px var(--bg-1);
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-2);
@@ -232,4 +247,20 @@ html[data-shell="desktop-app"] .offline-bar {
 }
 html[data-shell="desktop-app"] .offline-bar button {
   -webkit-app-region: no-drag;
+}
+
+@media (max-width: 540px) {
+  .offline-bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+  }
+  .offline-bar__text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+  .offline-shell .downloads {
+    padding-top: var(--sp-6);
+  }
 }
